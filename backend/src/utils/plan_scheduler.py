@@ -25,8 +25,10 @@ def schedule_plan(
     """按依赖关系计算任务开始/结束时间。
 
     与 ``critical_path_method.calculate_critical_path`` 口径一致（支持
-    FS/SS/FF）；额外支持显式开始时间：显式 start 早于依赖约束时
+    FS/SS/FF 及有符号 lag）；额外支持显式开始时间：显式 start 早于依赖约束时
     记录冲突并取 max(约束, 显式)，由调用方决定是否报错。
+
+    负 lag 允许后继提前/重叠；若推导出的开始时间小于 0，统一截断到 0。
 
     Args:
         tasks: 项目任务列表
@@ -51,13 +53,14 @@ def schedule_plan(
         cast_id(t.id): t.code for t in tasks if t.id is not None
     }
 
-    predecessors: dict[int, list[tuple[int, str]]] = {t: [] for t in task_ids}
-    successors: dict[int, list[tuple[int, str]]] = {t: [] for t in task_ids}
+    predecessors: dict[int, list[tuple[int, str, int]]] = {t: [] for t in task_ids}
+    successors: dict[int, list[tuple[int, str, int]]] = {t: [] for t in task_ids}
     for dep in dependencies:
         if dep.task_id in task_ids and dep.predecessor_id in task_ids:
             dep_type = dep.type.value if hasattr(dep.type, "value") else str(dep.type)
-            predecessors[dep.task_id].append((dep.predecessor_id, dep_type))
-            successors[dep.predecessor_id].append((dep.task_id, dep_type))
+            dep_lag = getattr(dep, "lag", 0)
+            predecessors[dep.task_id].append((dep.predecessor_id, dep_type, dep_lag))
+            successors[dep.predecessor_id].append((dep.task_id, dep_type, dep_lag))
 
     # Kahn 拓扑排序
     in_degree = {t: len(predecessors[t]) for t in task_ids}
@@ -66,7 +69,7 @@ def schedule_plan(
     while queue:
         current = queue.popleft()
         topo_order.append(current)
-        for succ, _ in successors[current]:
+        for succ, _, _ in successors[current]:
             in_degree[succ] -= 1
             if in_degree[succ] == 0:
                 queue.append(succ)
@@ -79,15 +82,15 @@ def schedule_plan(
     for tid in topo_order:
         computed = 0.0
         duration = duration_map[tid]
-        for pred, dep_type in predecessors[tid]:
+        for pred, dep_type, dep_lag in predecessors[tid]:
             pred_start = start[pred]
             pred_end = end[pred]
             if dep_type == "SS":
-                computed = max(computed, pred_start)
+                computed = max(computed, pred_start + dep_lag)
             elif dep_type == "FF":
-                computed = max(computed, pred_end - duration)
+                computed = max(computed, pred_end + dep_lag - duration)
             else:  # FS / 未知类型
-                computed = max(computed, pred_end)
+                computed = max(computed, pred_end + dep_lag)
 
         fixed = fixed_starts.get(tid)
         if fixed is not None:

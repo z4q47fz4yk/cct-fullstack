@@ -50,11 +50,13 @@ class DependencyInput:
         predecessor_id: 前置任务ID
         task_id: 当前任务ID
         type: 依赖类型（FS/SS/FF）
+        lag: 滞后天数；正数表示再等待，负数表示允许提前/重叠
     """
 
     predecessor_id: int
     task_id: int
     type: str = "FS"
+    lag: int = 0
 
 
 @dataclass
@@ -271,20 +273,21 @@ def compute_total_time(
     durations: List[float],
     start_offsets: List[int],
     in_degree: Dict[int, int],
-    graph: Dict[int, List[tuple[int, str]]],
+    graph: Dict[int, List[tuple[int, str, int]]],
     task_ids: List[int],
     task_id_to_idx: Dict[int, int],
 ) -> tuple[float, Dict[int, float]]:
     """
     根据任务工期和开始偏移计算总工期和每个任务的最早开始时间。
 
-    使用拓扑排序处理依赖关系（依赖关系不含 lag）。
+    使用拓扑排序处理依赖关系（FS/SS/FF 均支持有符号 lag）。
+    负 lag 允许后继提前/重叠；所有开始时间统一截断到不小于 0。
 
     Args:
         durations: 每个任务（按 task_ids 顺序）的工期
         start_offsets: 每个任务（按 task_ids 顺序）的开始偏移（天）
         in_degree: 每个任务的入度
-        graph: 邻接表 {predecessor_id: [(successor_id, dependency_type), ...]}
+        graph: 邻接表 {predecessor_id: [(successor_id, dependency_type, lag), ...]}
         task_ids: 任务ID列表
         task_id_to_idx: 任务ID到索引的映射
 
@@ -304,20 +307,24 @@ def compute_total_time(
 
     while queue:
         current = queue.popleft()
-        for succ, dependency_type in graph[current]:
+        for succ, dependency_type, lag in graph[current]:
             pred_start = earliest_start[current]
             pred_finish = earliest_start[current] + durations[task_id_to_idx[current]]
             successor_duration = durations[task_id_to_idx[succ]]
             successor_offset = start_offsets[task_id_to_idx[succ]]
 
-            # 不同依赖类型只改变前置时间点。
+            # 不同依赖类型只改变前置时间点；lag 可正可负。
             if dependency_type == "SS":
-                es = pred_start + successor_offset
+                es = pred_start + lag + successor_offset
             elif dependency_type == "FF":
-                es = pred_finish - successor_duration + successor_offset
+                es = pred_finish + lag - successor_duration + successor_offset
             else:
                 # FS 以及未知类型保持原有行为。
-                es = pred_finish + successor_offset
+                es = pred_finish + lag + successor_offset
+
+            # 负 lag 可能把开始时间推到项目边界之前，统一截断到 0。
+            # TODO(lag-diagnostic): 数据体检需要识别「被截断」的情形（下一提交实现）。
+            es = max(0.0, es)
 
             if succ not in earliest_start or es > earliest_start[succ]:
                 earliest_start[succ] = es
@@ -613,7 +620,7 @@ class ConstructionProblem(Problem):
         base_resource_usage_matrix: np.ndarray,
         resource_constraints: np.ndarray,
         in_degree: Dict[int, int],
-        graph: Dict[int, List[tuple[int, str]]],
+        graph: Dict[int, List[tuple[int, str, int]]],
         task_id_to_idx: Dict[int, int],
         max_start_offset: int = 60,
         discount_rate: float = 0.05 / 12,
@@ -908,11 +915,11 @@ def build_problem(
     # Duration: 直接从 tasks 获取
     task_id_to_duration = {t.id: t.duration for t in request.tasks}
 
-    # 依赖图（依赖关系只保留类型，无 lag）
-    graph: Dict[int, List[tuple[int, str]]] = defaultdict(list)
+    # 依赖图（保留类型与有符号 lag）
+    graph: Dict[int, List[tuple[int, str, int]]] = defaultdict(list)
     in_degree: Dict[int, int] = defaultdict(int)
     for dep in request.dependencies:
-        graph[dep.predecessor_id].append((dep.task_id, dep.type))
+        graph[dep.predecessor_id].append((dep.task_id, dep.type, dep.lag))
         in_degree[dep.task_id] += 1
     for tid in task_ids:
         if tid not in in_degree:

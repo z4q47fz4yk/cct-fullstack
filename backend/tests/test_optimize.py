@@ -480,6 +480,7 @@ async def snapshot_tasks(db_session: AsyncSession):
             task_id=11,
             predecessor_id=10,
             type=DependencyType.FS,
+            lag=-2,
         )
     )
     await db_session.commit()
@@ -512,6 +513,7 @@ async def test_create_optimize_persists_snapshot(
     assert dep.task_id == 11
     assert dep.predecessor_id == 10
     assert dep.type == DependencyType.FS
+    assert dep.lag == -2
 
 
 async def test_create_optimize_without_name(
@@ -914,3 +916,31 @@ async def test_optimize_project_404(client: AsyncClient):
     assert resp.status_code == 404
     resp = await client.get(f"{_url(pid=9999)}/constraints")
     assert resp.status_code == 404
+
+
+def test_dependency_snapshot_defaults_missing_lag_to_zero():
+    """历史运行的依赖快照没有 lag 字段，反序列化时应退化为 0。"""
+    snap = DependencySnapshot.model_validate({
+        "taskId": 11,
+        "predecessorId": 10,
+        "type": "FS",
+    })
+    assert snap.lag == 0
+
+
+async def test_adapter_carries_signed_lag_into_optimizer_request(
+    snapshot_tasks, db_session: AsyncSession
+):
+    """适配层应把数据库中的负 lag 原样传给 NSGA-II 依赖输入。"""
+    from src.schemas.optimize import RunConfig
+    from src.services.optimization_adapter import (
+        OptimizationAdapter,
+        load_optimization_data,
+    )
+
+    data = await load_optimization_data(db_session, PID)
+    request = OptimizationAdapter(data, RunConfig()).to_nsga2_request("lag-test")
+
+    dep = next(d for d in request.dependencies if d.task_id == 11)
+    assert dep.predecessor_id == 10
+    assert dep.lag == -2

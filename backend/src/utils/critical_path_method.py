@@ -33,6 +33,9 @@ def calculate_critical_path(
     3. 后向传递: 计算每个任务的最晚开始/结束时间 (LS, LF)
     4. 关键路径: 总浮动时间为0的任务 (ES == LS 或 EF == LF)
 
+    依赖支持 FS/SS/FF 及有符号 lag（正数延迟，负数提前/重叠）；
+    负 lag 导致的负开始时间统一截断到 0。
+
     Args:
         tasks: 任务列表
         dependencies: 依赖关系列表
@@ -57,15 +60,16 @@ def calculate_critical_path(
     deps = dependencies
 
     # 构建依赖图结构
-    # predecessors: task_id -> list of (predecessor_id, type)
-    predecessors: dict[int, list[tuple[int, str]]] = {t: [] for t in task_ids}
-    # successors: task_id -> list of (successor_id, type)
-    successors: dict[int, list[tuple[int, str]]] = {t: [] for t in task_ids}
+    # predecessors: task_id -> list of (predecessor_id, type, lag)
+    predecessors: dict[int, list[tuple[int, str, int]]] = {t: [] for t in task_ids}
+    # successors: task_id -> list of (successor_id, type, lag)
+    successors: dict[int, list[tuple[int, str, int]]] = {t: [] for t in task_ids}
 
     for dep in deps:
         if dep.task_id in task_ids and dep.predecessor_id in task_ids:
-            predecessors[dep.task_id].append((dep.predecessor_id, dep.type))
-            successors[dep.predecessor_id].append((dep.task_id, dep.type))
+            dep_lag = getattr(dep, "lag", 0)
+            predecessors[dep.task_id].append((dep.predecessor_id, dep.type, dep_lag))
+            successors[dep.predecessor_id].append((dep.task_id, dep.type, dep_lag))
 
     # 拓扑排序 (Kahn算法)
     in_degree = {t: len(predecessors[t]) for t in task_ids}
@@ -75,7 +79,7 @@ def calculate_critical_path(
     while queue:
         current = queue.pop(0)
         topo_order.append(current)
-        for succ, _ in successors[current]:
+        for succ, _, _ in successors[current]:
             in_degree[succ] -= 1
             if in_degree[succ] == 0:
                 queue.append(succ)
@@ -103,18 +107,18 @@ def calculate_critical_path(
         else:
             # 根据依赖类型计算当前任务的最早开始时间。
             max_start = 0.0
-            for pred_id, dep_type in preds:
+            for pred_id, dep_type, dep_lag in preds:
                 pred_ef = ef[pred_id]
                 if dep_type == "FS":
-                    start_time = pred_ef
+                    start_time = pred_ef + dep_lag
                 elif dep_type == "SS":
-                    start_time = es[pred_id]
+                    start_time = es[pred_id] + dep_lag
                 elif dep_type == "FF":
-                    # FF: 当前任务的EF = 前置任务的EF
+                    # FF: 当前任务的EF = 前置任务的EF + lag
                     # 这意味着当前任务的开始时间需要调整
-                    start_time = pred_ef - duration
+                    start_time = pred_ef + dep_lag - duration
                 else:
-                    start_time = pred_ef
+                    start_time = pred_ef + dep_lag
 
                 max_start = max(max_start, start_time)
             es[task_id] = max_start
@@ -139,17 +143,17 @@ def calculate_critical_path(
         else:
             # LF = min(后继任务约束下的最晚完成时间)
             min_finish = project_duration
-            for succ_id, dep_type in succs:
+            for succ_id, dep_type, dep_lag in succs:
                 succ_ls = ls[succ_id]
                 if dep_type == "FS":
-                    finish_time = succ_ls
+                    finish_time = succ_ls - dep_lag
                 elif dep_type == "SS":
-                    # SS: 当前任务的 LS = 后继任务的 LS。
-                    finish_time = succ_ls + duration
+                    # SS: 当前任务的 LS = 后继任务的 LS - lag。
+                    finish_time = succ_ls - dep_lag + duration
                 elif dep_type == "FF":
-                    finish_time = lf[succ_id]
+                    finish_time = lf[succ_id] - dep_lag
                 else:
-                    finish_time = succ_ls
+                    finish_time = succ_ls - dep_lag
 
                 min_finish = min(min_finish, finish_time)
             lf[task_id] = min_finish

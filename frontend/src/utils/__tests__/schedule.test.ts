@@ -25,8 +25,13 @@ function makeTask(
   }
 }
 
-function makePred(id: number, name: string, type: 'FS' | 'SS' | 'FF' = 'FS'): TaskDependencyInfo {
-  return { id, code: '', name, type }
+function makePred(
+  id: number,
+  name: string,
+  type: 'FS' | 'SS' | 'FF' = 'FS',
+  lag = 0,
+): TaskDependencyInfo {
+  return { id, code: '', name, type, lag }
 }
 
 function buildTaskMap(tasks: TaskWithTagsResp[]): Map<number, TaskWithTagsResp> {
@@ -64,6 +69,33 @@ describe('calculateStartDay', () => {
     expect(calculateStartDay(a, map)).toBe(0)
     expect(calculateStartDay(b, map)).toBe(2)
     expect(calculateStartDay(c, map)).toBe(5)
+  })
+
+  it('applies positive and negative FS lag', () => {
+    const pred = makeTask(1, 'A', 10)
+    const positive = makeTask(2, 'B', 3, [makePred(1, 'A', 'FS', 2)])
+    const negative = makeTask(3, 'C', 3, [makePred(1, 'A', 'FS', -4)])
+    const map = buildTaskMap([pred, positive, negative])
+    expect(calculateStartDay(positive, map)).toBe(12)
+    expect(calculateStartDay(negative, map)).toBe(6)
+  })
+
+  it('supports SS lag', () => {
+    const pred = makeTask(1, 'A', 10)
+    const succ = makeTask(2, 'B', 3, [makePred(1, 'A', 'SS', 3)])
+    expect(calculateStartDay(succ, buildTaskMap([pred, succ]))).toBe(3)
+  })
+
+  it('supports FF lag', () => {
+    const pred = makeTask(1, 'A', 10)
+    const succ = makeTask(2, 'B', 3, [makePred(1, 'A', 'FF', 2)])
+    expect(calculateStartDay(succ, buildTaskMap([pred, succ]))).toBe(9)
+  })
+
+  it('clamps negative start days to 0', () => {
+    const pred = makeTask(1, 'A', 10)
+    const succ = makeTask(2, 'B', 3, [makePred(1, 'A', 'SS', -5)])
+    expect(calculateStartDay(succ, buildTaskMap([pred, succ]))).toBe(0)
   })
 })
 

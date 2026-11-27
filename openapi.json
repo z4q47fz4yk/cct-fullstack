@@ -1059,7 +1059,7 @@
           "task"
         ],
         "summary": "更新前置任务依赖",
-        "description": "部分更新前置依赖的依赖类型",
+        "description": "部分更新前置依赖的依赖类型或滞后天数（lag 可为负数）",
         "operationId": "update_task_predecessor",
         "parameters": [
           {
@@ -7505,6 +7505,12 @@
             ],
             "description": "依赖类型",
             "default": "FS"
+          },
+          "lag": {
+            "type": "integer",
+            "title": "Lag",
+            "description": "滞后天数：正数延迟，负数表示允许提前/重叠",
+            "default": 0
           }
         },
         "type": "object",
@@ -8638,6 +8644,12 @@
           "type": {
             "$ref": "#/components/schemas/DependencyType",
             "description": "依赖类型：FS/SS/FF"
+          },
+          "lag": {
+            "type": "integer",
+            "title": "Lag",
+            "description": "滞后天数（正数延迟，负数提前/重叠）；旧快照缺省为 0",
+            "default": 0
           }
         },
         "type": "object",
@@ -13669,6 +13681,11 @@
           "type": {
             "$ref": "#/components/schemas/DependencyType",
             "description": "依赖类型"
+          },
+          "lag": {
+            "type": "integer",
+            "title": "Lag",
+            "description": "滞后天数：正数延迟，负数提前/重叠"
           }
         },
         "type": "object",
@@ -13676,7 +13693,8 @@
           "id",
           "code",
           "name",
-          "type"
+          "type",
+          "lag"
         ],
         "title": "TaskDependencyInfo",
         "description": "任务依赖信息 Schema - 所有字段 required（无 default）"
@@ -13686,11 +13704,16 @@
           "type": {
             "$ref": "#/components/schemas/DependencyType",
             "description": "依赖类型"
+          },
+          "lag": {
+            "type": "integer",
+            "title": "Lag",
+            "description": "滞后天数，可为负数"
           }
         },
         "type": "object",
         "title": "TaskDependencyUpdate",
-        "description": "更新前置依赖请求 Schema（PUT 部分更新）。\n\ntype 为 NOT NULL 数据库字段，使用 ``Annotated[T, Field(default=None)]``：\n- 前端\"省略\"→ 不写字段，dump 时该字段不出现在 exclude_unset 结果中；\n- 前端\"显式 null\"→ 类型不匹配抛 422。"
+        "description": "更新前置依赖请求 Schema（PUT 部分更新）。\n\ntype / lag 为 NOT NULL 数据库字段，使用 ``Annotated[T, Field(default=None)]``：\n- 前端\"省略\"→ 不写字段，dump 时该字段不出现在 exclude_unset 结果中；\n- 前端\"显式 null\"→ 类型不匹配抛 422。"
       },
       "TaskMode": {
         "type": "integer",

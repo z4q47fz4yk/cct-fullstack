@@ -64,6 +64,11 @@ class TaskDependency(ProjectScopeMixin, SQLModel, table=True):
     type: DependencyType = Field(
         default=DependencyType.FS, description="依赖类型：FS/SS/FF"
     )
+    lag: int = Field(
+        default=0,
+        sa_column_kwargs={"server_default": "0"},
+        description="滞后天数：正数表示在前置约束上再等待，负数表示允许提前/重叠",
+    )
 
 
 __all__ = ["Task", "TaskDependency"]

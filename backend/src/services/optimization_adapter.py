@@ -264,12 +264,13 @@ class OptimizationAdapter:
             for t in valid_tasks
         ]
 
-        # 2. 转换 dependencies（依赖关系不含 lag，只保留类型）
+        # 2. 转换 dependencies（保留依赖类型与有符号 lag）
         dependencies = [
             DependencyInput(
                 predecessor_id=d.predecessor_id,
                 task_id=d.task_id,
                 type=d.type.value,
+                lag=d.lag,
             )
             for d in data.dependencies
         ]

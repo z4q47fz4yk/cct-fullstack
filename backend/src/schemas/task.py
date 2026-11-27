@@ -138,6 +138,7 @@ class TaskDependencyInfo(CamelCaseRespMixin):
     code: str = Field(description="前置任务编码")
     name: str = Field(description="前置任务名称")
     type: DependencyType = Field(description="依赖类型")
+    lag: int = Field(description="滞后天数：正数延迟，负数提前/重叠")
 
 
 class TaskResp(TaskBase, TimeStampRespMixin):
@@ -175,17 +176,19 @@ class AddPredecessorRequest(CamelCaseRespMixin):
     type: DependencyType | None = Field(
         default=DependencyType.FS, description="依赖类型"
     )
+    lag: int = Field(default=0, description="滞后天数：正数延迟，负数表示允许提前/重叠")
 
 
 class TaskDependencyUpdate(CamelCaseRespMixin):
     """更新前置依赖请求 Schema（PUT 部分更新）。
 
-    type 为 NOT NULL 数据库字段，使用 ``Annotated[T, Field(default=None)]``：
+    type / lag 为 NOT NULL 数据库字段，使用 ``Annotated[T, Field(default=None)]``：
     - 前端"省略"→ 不写字段，dump 时该字段不出现在 exclude_unset 结果中；
     - 前端"显式 null"→ 类型不匹配抛 422。
     """
 
     type: Annotated[DependencyType, Field(default=None, description="依赖类型")]
+    lag: Annotated[int, Field(default=None, description="滞后天数，可为负数")]
 
 
 class ScheduleStats(CamelCaseRespMixin):

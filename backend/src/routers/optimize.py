@@ -305,6 +305,7 @@ async def create_optimize_record(
             task_id=d.task_id,
             predecessor_id=d.predecessor_id,
             type=d.type,
+            lag=d.lag,
         )
         for d in data.dependencies
     ]

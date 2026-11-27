@@ -182,6 +182,10 @@ class DependencySnapshot(CamelCaseRespMixin):
     task_id: int = Field(description="当前任务ID")
     predecessor_id: int = Field(description="前置任务ID")
     type: DependencyType = Field(description="依赖类型：FS/SS/FF")
+    lag: int = Field(
+        default=0,
+        description="滞后天数（正数延迟，负数提前/重叠）；旧快照缺省为 0",
+    )
 
 
 class RunTaskSnapshotResp(CamelCaseRespMixin):

@@ -55,7 +55,7 @@ export interface RunCompareStats {
 }
 
 /** 将快照任务合成为 TaskWithTagsResp 形状（isCritical 恒 false），复用 sortTasksForGantt 的拓扑排序。
- *  依赖统一按 FS 合成：甘特排序只使用边的方向（taskId/predecessorId），type 不影响渲染。 */
+ *  依赖保留快照中的类型与 lag，使排序用的 startDay 与后端排程口径一致。 */
 export function snapshotTasksToTaskResp(snapshot: RunTaskSnapshotResp): TaskWithTagsResp[] {
   return snapshot.tasks.map((t) => ({
     id: t.id,
@@ -69,7 +69,13 @@ export function snapshotTasksToTaskResp(snapshot: RunTaskSnapshotResp): TaskWith
     updatedAt: '',
     predecessors: snapshot.dependencies
       .filter((d) => d.taskId === t.id)
-      .map((d) => ({ id: d.predecessorId, code: '', name: '', type: 'FS' as const })),
+      .map((d) => ({
+        id: d.predecessorId,
+        code: '',
+        name: '',
+        type: d.type,
+        lag: d.lag ?? 0,
+      })),
   }))
 }
 

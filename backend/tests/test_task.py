@@ -313,6 +313,7 @@ async def test_get_predecessors(tasks_with_deps, client: AsyncClient):
     assert data[0]["code"] == "TC-001"
     assert "name" in data[0]
     assert "type" in data[0]
+    assert data[0]["lag"] == 0
 
     # Task4 有两个前置依赖
     resp = await client.get(f"/projects/{PID}/task/4/predecessors")
@@ -404,6 +405,20 @@ async def test_add_predecessor_with_type(tasks, client: AsyncClient):
     assert resp.status_code == 201
     data = resp.json()
     assert data["type"] == "SS"
+    assert data["lag"] == 0
+
+
+@pytest.mark.parametrize("lag", [-5, -1, 0, 3])
+async def test_add_predecessor_with_signed_lag(tasks, client: AsyncClient, lag: int):
+    """lag 允许为负数，并在添加/读取响应中完整保留。"""
+    payload = {"predecessor_id": 1, "type": "FS", "lag": lag}
+    resp = await client.post(f"/projects/{PID}/task/2/predecessors", json=payload)
+    assert resp.status_code == 201
+    assert resp.json()["lag"] == lag
+
+    deps_resp = await client.get(f"/projects/{PID}/task/2/predecessors")
+    assert deps_resp.status_code == 200
+    assert deps_resp.json()[0]["lag"] == lag
 
 
 @pytest.mark.parametrize(
@@ -432,9 +447,17 @@ async def test_remove_predecessor(
 @pytest.mark.parametrize(
     "t_id, pred_id, payload, expected",
     [
-        pytest.param(2, 1, {"type": "SS"}, {"type": "SS"}, id="type_only"),
-        pytest.param(2, 1, {"type": "FF"}, {"type": "FF"}, id="type_change"),
-        pytest.param(4, 2, {}, {"type": "FS"}, id="empty_payload"),
+        pytest.param(2, 1, {"type": "SS"}, {"type": "SS", "lag": 0}, id="type_only"),
+        pytest.param(2, 1, {"type": "FF"}, {"type": "FF", "lag": 0}, id="type_change"),
+        pytest.param(4, 2, {}, {"type": "FS", "lag": 0}, id="empty_payload"),
+        pytest.param(2, 1, {"lag": -4}, {"type": "FS", "lag": -4}, id="negative_lag"),
+        pytest.param(
+            2,
+            1,
+            {"type": "SS", "lag": 2},
+            {"type": "SS", "lag": 2},
+            id="type_and_lag",
+        ),
     ],
 )
 async def test_update_predecessor(
@@ -445,7 +468,7 @@ async def test_update_predecessor(
     payload: dict,
     expected: dict,
 ):
-    """测试更新前置依赖的 type"""
+    """测试更新前置依赖的 type / lag"""
     resp = await client.put(
         f"/projects/{PID}/task/{t_id}/predecessors/{pred_id}", json=payload
     )
@@ -453,12 +476,14 @@ async def test_update_predecessor(
     data = resp.json()
     assert data["id"] == pred_id
     assert data["type"] == expected["type"]
+    assert data["lag"] == expected["lag"]
 
     # 验证 GET 结果与更新一致
     deps_resp = await client.get(f"/projects/{PID}/task/{t_id}/predecessors")
     assert deps_resp.status_code == 200
     deps = {d["id"]: d for d in deps_resp.json()}
     assert deps[pred_id]["type"] == expected["type"]
+    assert deps[pred_id]["lag"] == expected["lag"]
 
 
 @pytest.mark.parametrize(
@@ -483,6 +508,7 @@ async def test_update_predecessor_not_found(
     "payload",
     [
         pytest.param({"type": None}, id="null_type"),
+        pytest.param({"lag": None}, id="null_lag"),
     ],
 )
 async def test_update_predecessor_explicit_null(
