@@ -25,7 +25,7 @@ from src.schemas.plan import (
 )
 from src.services import measure_carbon
 from src.utils.carbon import get_effective_carbon_factor, get_effective_unit_price
-from src.utils.nsga2_optimizer import calculate_present_value
+from src.utils.nsga2_optimizer import adjusted_duration, calculate_present_value
 from src.utils.plan_scheduler import schedule_plan
 from src.utils.query import project_filter
 
@@ -267,20 +267,17 @@ async def estimate_plan(
         if adj is not None and adj.duration is not None:
             durations[tid] = adj.duration
         elif adj is not None and adj.mode is not None:
-            mode_for_duration = adj.mode
-            durations[tid] = (
-                base * data.accelerated_ratio
-                if mode_for_duration
-                in (TaskMode.ACCELERATED, TaskMode.ACCELERATED_LOW_CARBON)
-                else base
+            durations[tid] = adjusted_duration(
+                base,
+                adj.mode in (TaskMode.ACCELERATED, TaskMode.ACCELERATED_LOW_CARBON),
+                data.accelerated_ratio,
             )
         elif default_strategy is not None:
-            mode_for_duration = default_strategy.mode
-            durations[tid] = (
-                base * data.accelerated_ratio
-                if mode_for_duration
-                in (TaskMode.ACCELERATED, TaskMode.ACCELERATED_LOW_CARBON)
-                else base
+            durations[tid] = adjusted_duration(
+                base,
+                default_strategy.mode
+                in (TaskMode.ACCELERATED, TaskMode.ACCELERATED_LOW_CARBON),
+                data.accelerated_ratio,
             )
         else:
             durations[tid] = base
