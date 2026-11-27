@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSidebarNav, type NavItem } from '@/composables/useSidebarNav'
 import { useSidebarCollapse } from '@/composables/useSidebarCollapse'
-import ThemeToggle from '@/components/common/ThemeToggle.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -134,9 +133,8 @@ const expandedMenu = computed(() => {
       </template>
     </nav>
 
-    <!-- 底部：主题切换 + 收起/展开菜单 -->
+    <!-- 底部：收起/展开菜单 -->
     <div class="sidebar-footer">
-      <ThemeToggle class="theme-toggle-sidebar" />
       <button type="button" class="collapse-btn" :title="collapsed ? '展开菜单' : '收起菜单'" @click="toggle">
         <span
           class="material-symbols-outlined icon-sm transition-transform duration-200"
@@ -375,19 +373,5 @@ const expandedMenu = computed(() => {
 }
 .is-collapsed .collapse-btn .nav-label {
   display: none;
-}
-
-/* 主题切换：贴侧边栏底栏样式（深色底上的幽灵描边按钮） */
-.theme-toggle-sidebar {
-  width: 100%;
-  justify-content: center;
-  margin-bottom: 8px;
-  border: 1px solid rgb(255 255 255 / 0.1);
-  background: rgb(255 255 255 / 0.04);
-  color: var(--color-sidebar-text);
-}
-.theme-toggle-sidebar:hover {
-  background: rgb(255 255 255 / 0.08);
-  color: #fff;
 }
 </style>
