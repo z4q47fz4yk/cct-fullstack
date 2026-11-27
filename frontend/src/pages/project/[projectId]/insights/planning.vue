@@ -90,7 +90,11 @@ watch(
   runs,
   (list) => {
     if (!selectedRunId.value && list.length > 0) {
-      selectedRunId.value = queryRunId ?? store.currentRunId ?? list[0]?.id ?? null
+      // 运行列表只含当前优化模型版本，URL 参数与本地状态里的旧版本 id 需要丢弃
+      const preferred = [queryRunId, store.currentRunId].filter(
+        (id): id is string => !!id && list.some((r) => r.id === id),
+      )
+      selectedRunId.value = preferred[0] ?? list[0]?.id ?? null
     }
   },
   { immediate: true },
@@ -578,9 +582,7 @@ const kindOptions: ReadonlyArray<SegmentOption<MeasureKind>> = [
               </option>
             </select>
           </label>
-          <p v-if="addResources.length === 0" class="text-xs text-warning">
-            暂无负碳因子资源
-          </p>
+          <p v-if="addResources.length === 0" class="text-xs text-warning">暂无负碳因子资源</p>
         </template>
 
         <template v-else>

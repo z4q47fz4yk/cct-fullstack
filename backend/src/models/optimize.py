@@ -20,6 +20,7 @@ from src.schemas.optimize import (
     DependencySnapshot,
     ResourceConstraintViolation,
     RunConfigFields,
+    RunModelVersion,
     RunStatusEnum,
     TaskSnapshot,
     TaskStrategy,
@@ -94,6 +95,14 @@ class OptimizationRun(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
     irr: Annotated[RunConfigFields.Irr, Field(default=0.05)]
     accelerated_ratio: Annotated[RunConfigFields.AcceleratedRatio, Field(default=0.8)]
     max_offset: Annotated[RunConfigFields.MaxOffset, Field(default=60)]
+
+    # 版本号标记决策变量编码与目标值口径。DB 默认值取旧版本，迁移为历史行补标；
+    # 新行由应用侧写入当前版本。绕过 ORM 的裸插入因此落在旧版本，不会误参与比较。
+    model_version: int = Field(
+        default=RunModelVersion.CURRENT,
+        sa_column_kwargs={"server_default": str(RunModelVersion.LEGACY)},
+        description="优化模型版本，不同版本的运行结果不可比",
+    )
 
     usage_type: Annotated[
         RunConfigFields.UsageType,

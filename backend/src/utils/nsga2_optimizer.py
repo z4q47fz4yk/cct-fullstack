@@ -26,10 +26,10 @@ from pymoo.operators.repair.rounding import RoundingRepair
 from pymoo.operators.sampling.rnd import IntegerRandomSampling
 from pymoo.optimize import minimize
 
-# TODO(优化模型版本): 整数决策与加速工期取整改变了目标值口径（成本、碳排、工期的
-# 具体含义与旧版不同），变更前落库的 OptimizationRun 与本版本结果不可比。后续在
-# OptimizationRun 上记录模型版本（例如 model_version=2），运行列表与详情查询按版本
-# 过滤或标注，避免新旧结果混排比较。
+# 整数决策与加速工期取整改变了目标值口径（成本、碳排、工期的具体含义与旧版不同），
+# 变更前落库的 OptimizationRun 与本版本结果不可比。版本号定义在
+# ``src.schemas.optimize.RunModelVersion``：新运行写入当前版本，历史运行由迁移补标
+# 为旧版本，运行列表与运行级读取接口按版本过滤。
 
 # ============================================================================
 # 数据类型

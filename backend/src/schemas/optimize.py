@@ -28,6 +28,21 @@ class TaskMode(int, Enum):
     ACCELERATED_LOW_CARBON = 3
 
 
+class RunModelVersion:
+    """优化模型版本号。
+
+    决策变量编码或目标值口径发生变化时递增。不同版本的 Pareto 解目标值不可比，
+    运行列表与运行级读取接口按当前版本过滤，合并解集时拒绝旧版本运行。
+    """
+
+    # 连续变量决策 + 评估入口截断的旧口径，版本号引入前的历史运行
+    LEGACY = 1
+    # 整数决策变量 + 加速工期取整的当前口径
+    INTEGER_SEARCH = 2
+
+    CURRENT = INTEGER_SEARCH
+
+
 class ConstraintFields:
     """资源约束字段定义命名空间（仅约束 + 中文 description）。"""
 
@@ -144,6 +159,9 @@ class RunResp(CamelCaseRespMixin, TimeStampRespMixin):
     max_gen: RunConfigFields.MaxGen
     status: RunStatusEnum = Field(description="运行状态")
     error_msg: str = Field(default="", description="错误信息，仅在失败时有值")
+    model_version: int = Field(
+        ge=1, description="生成该运行的优化模型版本，不同版本的结果不可比"
+    )
     accelerated_ratio: RunConfigFields.AcceleratedRatio
     max_offset: RunConfigFields.MaxOffset
     usage_type: RunConfigFields.UsageType
