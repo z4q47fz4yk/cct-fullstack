@@ -323,9 +323,9 @@ class OptimizationAdapter:
         )
 
         # 7. housing 配置注入
+        #    碳因子在此完成唯一一次周转折减（复用共享函数，摊销份额 =
+        #    reuse_count / max_reuses），优化层直接使用有效因子，不再调整。
         housing_carbon_factor = 0.0
-        housing_max_reuses = 1
-        housing_reuse_count = 1
         if data.project.housing_resource_id is not None:
             housing_resource = next(
                 (r for r in data.resources if r.id == data.project.housing_resource_id),
@@ -338,9 +338,6 @@ class OptimizationAdapter:
                     if h_id is not None
                     else None
                 )
-                if reuse_cfg is not None:
-                    housing_max_reuses = reuse_cfg.max_reuses
-                    housing_reuse_count = reuse_cfg.reuse_count
                 housing_carbon_factor = get_effective_carbon_factor(
                     housing_resource.carbon_factor, reuse_cfg
                 )
@@ -363,8 +360,6 @@ class OptimizationAdapter:
             labor_by_task_idx=labor_by_task_idx,
             housing_enabled=data.project.housing_resource_id is not None,
             housing_resource_carbon_factor=housing_carbon_factor,
-            housing_resource_max_reuses=housing_max_reuses,
-            housing_resource_reuse_count=housing_reuse_count,
             housing_safety_factor=data.project.housing_safety_factor,
             persons_per_room=data.project.persons_per_room,
             anchor_date=(

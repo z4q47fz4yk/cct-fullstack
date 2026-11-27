@@ -307,12 +307,12 @@ async def test_adapter_reuse_pre_correction(
     request = adapter.to_nsga2_request("test-session")
 
     # 模板（resource_id=9002）有周转配置：max_reuses=5, reuse_count=3, affect_cost=True
-    # divisor = 5 * 3 = 15
-    # effective_unit_price = 100 / 15 = 6.666...
-    # effective_carbon_factor = 50 / 15 = 3.333...
+    # 摊销份额 = reuse_count / max_reuses = 3/5
+    # effective_unit_price = 100 × 3/5 = 60
+    # effective_carbon_factor = 50 × 3/5 = 30
     template_info = request.resource_costs[9002]
-    assert abs(template_info.unit_price - 100.0 / 15) < 0.01
-    assert abs(template_info.carbon_factor - 50.0 / 15) < 0.01
+    assert abs(template_info.unit_price - 60.0) < 0.01
+    assert abs(template_info.carbon_factor - 30.0) < 0.01
 
 
 async def test_adapter_labor_by_task_mode(
@@ -378,6 +378,41 @@ async def test_adapter_housing_config(
     assert request.housing_resource_carbon_factor == 200.0
     assert request.housing_safety_factor == 1.5
     assert request.persons_per_room == 6
+    assert request.housing_enabled is True
+
+
+async def test_adapter_housing_reuse_factor_reduced_once(
+    db_session: AsyncSession,
+    project_with_housing,
+    resources,
+):
+    """用房资源携带周转配置时，适配层完成唯一一次折减。
+
+    回归：修复前适配层把预折减因子与原始 ρmax/ρuse 一并传给优化层，
+    优化层再除同一乘积，总折减为除数平方；且旧公式为 raw/(ρmax·ρuse)。
+    正确口径：effective_cf = raw × reuse_count / max_reuses，只折一次。
+    """
+    project_with_housing.housing_resource_id = 9003
+    db_session.add(project_with_housing)
+    db_session.add(
+        ResourceReuseConfig(
+            project_id=PID,
+            resource_id=9003,  # 集装箱
+            max_reuses=5,
+            reuse_count=3,
+            affect_cost=True,
+            description="集装箱周转配置",
+        )
+    )
+    await db_session.commit()
+
+    data = await load_optimization_data(db_session, PID)
+    request = OptimizationAdapter(
+        data, RunConfig(pop_size=10, max_gen=1)
+    ).to_nsga2_request("housing-reuse")
+
+    # 200 × 3/5 = 120：一次折减后的有效因子
+    assert request.housing_resource_carbon_factor == pytest.approx(120.0)
     assert request.housing_enabled is True
 
 
@@ -645,16 +680,74 @@ def test_run_optimization_housing_rooms_zero_when_not_configured():
     assert cb.result is not None
     assert cb.result.status == "completed"
     assert all(sol.housing_rooms == 0 for sol in cb.result.solutions)
+
+
+async def test_housing_emission_single_reduction_end_to_end(
+    db_session: AsyncSession,
+    project_with_housing,
+    resources,
+    tasks,
+    labor_usages,
+):
+    """端到端：用房资源带周转配置时，排放 = 房间数 × 一次折减后的因子。
+
+    回归：修复前适配层预折减（旧公式 ϕ/(ρmax·ρuse)）并把原始 ρmax/ρuse
+    传给优化层，优化层再除同一乘积，每间房计入 ϕ/(ρmax·ρuse)²。
+    修复后整条链路只折一次：emission == housing_rooms × ϕ × ρuse / ρmax。
+    """
+    from src.utils.nsga2_optimizer import run_optimization
+
+    project_with_housing.housing_resource_id = 9003
+    db_session.add(project_with_housing)
+    db_session.add(
+        ResourceReuseConfig(
+            project_id=PID,
+            resource_id=9003,  # 集装箱
+            max_reuses=5,
+            reuse_count=3,
+            affect_cost=True,
+            description="集装箱周转配置",
+        )
+    )
+    # 清零 labor 碳因子，隔离用房排放（任务排放与人员生活排放均为 0）
+    labor = next(r for r in resources if r.id == 9001)
+    labor.carbon_factor = 0.0
+    db_session.add(labor)
+    await db_session.commit()
+
+    data = await load_optimization_data(db_session, PID)
+    request = OptimizationAdapter(
+        data, RunConfig(pop_size=10, max_gen=3)
+    ).to_nsga2_request("housing-single-reduction")
+
+    # 适配层唯一一次折减：200 × 3/5 = 120
+    assert request.housing_resource_carbon_factor == pytest.approx(120.0)
+
+    cb = _CollectingCallback()
+    run_optimization(request, cb)
+    assert cb.result is not None
+    assert cb.result.status == "completed"
+    assert len(cb.result.solutions) >= 1
+    for sol in cb.result.solutions:
+        # 用房排放只折一次：emission == housing_rooms × 120
+        assert sol.emission == pytest.approx(sol.housing_rooms * 120.0)
+    assert any(sol.housing_rooms > 0 for sol in cb.result.solutions)
+
+
+def test_calculate_present_value_subday_duration_discounted():
     """子天工期（es=0.3, ee=0.7）走正常折现路径，不再被截断为 D=0。
 
     修复前：int(0.3)=0, int(0.7)=0, D=0, calculate_present_value 返回 C（不折现）。
     修复后：math.ceil(0.3)=1, math.ceil(0.7)=1, D=1, 落入正常折现逻辑。
+
+    注：该测试的 def 行曾因合并冲突丢失，函数体被并入上一个住房测试，
+    从未被 pytest 收集执行；此次恢复为独立测试。
     """
     from src.utils.nsga2_optimizer import calculate_present_value
 
     C = 1000.0
     # 注意：调用方传入的是 math.ceil(es) / math.ceil(ee)，
-    # 因此这里直接传 1, 1 验证 "D=1 时正常折现"
+    # 因此这里直接传 1, 2 验证 "D=1 时正常折现"
     pv = calculate_present_value(1, 2, C, r=0.05 / 12)
     # D=1 跨越 1 个结算月首段，cost_ratio ≈ 1 / (2/3*30) ... 由代码决定；
     # 我们只断言：(a) D=1 不再短路返回 C，(b) pv < C 且 pv > 0

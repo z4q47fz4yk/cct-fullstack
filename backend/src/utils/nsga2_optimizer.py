@@ -131,9 +131,8 @@ class OptimizationRequest:
         housing_enabled: 是否配置临时用房（项目 housing_resource_id 已设置）。
             与 housing_resource_carbon_factor 解耦：碳因子为 0 只表示用房排放为 0，
             不影响房间数派生。
-        housing_resource_carbon_factor: 临时用房碳排放因子（0 表示无用房排放）
-        housing_resource_max_reuses: 临时用房最大周转次数
-        housing_resource_reuse_count: 临时用房实际周转次数
+        housing_resource_carbon_factor: 临时用房碳排放因子（适配层已按周转
+            配置折减的有效因子，优化层直接使用；0 表示无用房排放）
         housing_safety_factor: 临时用房安全系数
         persons_per_room: 每间临时用房人数
     """
@@ -154,8 +153,6 @@ class OptimizationRequest:
     )
     housing_enabled: bool = False
     housing_resource_carbon_factor: float = 0.0
-    housing_resource_max_reuses: int = 1
-    housing_resource_reuse_count: int = 1
     housing_safety_factor: float = 1.2
     persons_per_room: int = 4
     # 现值折现的日历锚点（自然月结算用）；None 时退回旧 30 天结算口径
@@ -629,8 +626,6 @@ class ConstructionProblem(Problem):
         labor_by_task_idx: np.ndarray | None = None,
         housing_enabled: bool = False,
         housing_resource_carbon_factor: float = 0.0,
-        housing_resource_max_reuses: int = 1,
-        housing_resource_reuse_count: int = 1,
         housing_safety_factor: float = 1.2,
         persons_per_room: int = 4,
         **kwargs,
@@ -655,9 +650,8 @@ class ConstructionProblem(Problem):
             labor_by_task_idx: 每个任务的 labor 总工日（用于 peak_personnel 派生）
             housing_enabled: 是否配置临时用房（项目 housing_resource_id 已设置）。
                 与 carbon_factor 解耦：因子为 0 只表示用房排放为 0，不影响房间数派生。
-            housing_resource_carbon_factor: 临时用房碳排放因子（0 表示无用房排放）
-            housing_resource_max_reuses: 临时用房最大周转次数
-            housing_resource_reuse_count: 临时用房实际周转次数
+            housing_resource_carbon_factor: 临时用房碳排放因子（适配层已按
+                周转配置折减的有效因子，优化层直接使用；0 表示无用房排放）
             housing_safety_factor: 临时用房安全系数
             persons_per_room: 每间临时用房人数
         """
@@ -698,8 +692,6 @@ class ConstructionProblem(Problem):
         )
         self.housing_enabled = housing_enabled
         self.housing_resource_carbon_factor = housing_resource_carbon_factor
-        self.housing_resource_max_reuses = housing_resource_max_reuses
-        self.housing_resource_reuse_count = housing_resource_reuse_count
         self.housing_safety_factor = housing_safety_factor
         self.persons_per_room = persons_per_room
 
@@ -830,12 +822,9 @@ class ConstructionProblem(Problem):
             peak_personnel = self._compute_peak_personnel(T_G, earliest_starts_array)
             housing_rooms = self._compute_housing_rooms(peak_personnel)
             if self.housing_enabled:
-                divisor = max(1, self.housing_resource_max_reuses) * max(
-                    1, self.housing_resource_reuse_count
-                )
-                total_emission += housing_rooms * (
-                    self.housing_resource_carbon_factor / divisor
-                )
+                # 碳因子已由适配层按周转配置预折减（摊销份额 = 实际周转次数 /
+                # 最大周转次数），优化层直接使用有效因子，不再做任何调整
+                total_emission += housing_rooms * self.housing_resource_carbon_factor
 
             f1.append(pv_cost)
             f2.append(total_emission)
@@ -1004,8 +993,6 @@ def build_problem(
         labor_by_task_idx=request.labor_by_task_idx,
         housing_enabled=request.housing_enabled,
         housing_resource_carbon_factor=request.housing_resource_carbon_factor,
-        housing_resource_max_reuses=request.housing_resource_max_reuses,
-        housing_resource_reuse_count=request.housing_resource_reuse_count,
         housing_safety_factor=request.housing_safety_factor,
         persons_per_room=request.persons_per_room,
     )
