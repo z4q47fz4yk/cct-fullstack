@@ -7,6 +7,10 @@ import PageHead from '@/components/common/PageHead.vue'
 import { useDailyReportStoreV2 } from '@/stores/report'
 import AllocationByTask from '@/components/daily-report/AllocationByTask.vue'
 import { useProjectContext } from '@/composables/useProjectContext'
+import { rebuildAllocationProfileMutation } from '@/client/@pinia/colada.gen'
+import { useMutation } from '@pinia/colada'
+import { useToast } from '@/composables/useToast'
+import { formatHttpError } from '@/utils/error'
 
 definePage({
   meta: {
@@ -22,9 +26,74 @@ definePage({
 const router = useRouter()
 const storeV2 = useDailyReportStoreV2()
 const { currentProjectId } = useProjectContext()
+const { notifySuccess, notifyError, notifyWarning } = useToast()
 
 const selectedTaskId = ref<number | null>(null)
 const isAllocationValid = ref(true)
+const isGuessing = ref(false)
+const isRebuilding = ref(false)
+
+const rebuildProfileMute = useMutation(rebuildAllocationProfileMutation())
+
+const strategyLabel = computed(() => {
+  switch (storeV2.guessInfo?.strategy) {
+    case 'UNIFORM':
+      return '均匀参考值'
+    case 'REGRESSION':
+      return '区间回归'
+    default:
+      return ''
+  }
+})
+
+// 自动猜测：模型按强度档案分摊，人工可继续修改
+async function handleGuess() {
+  if (isGuessing.value) return
+  isGuessing.value = true
+  try {
+    await storeV2.guessAllocation()
+    const warnings = storeV2.guessInfo?.warnings ?? []
+    if (warnings.length > 0) {
+      for (const w of warnings) notifyWarning({ title: '猜测提示', description: w })
+    } else {
+      notifySuccess({
+        title: '已生成猜测分配',
+        description: `使用${strategyLabel.value ?? '均匀参考值'}完成分摊，可人工调整`,
+      })
+    }
+  } catch (e) {
+    notifyError({ title: '猜测失败', description: formatHttpError(e, '请稍后重试') })
+    console.error('Guess allocation failed:', e)
+  } finally {
+    isGuessing.value = false
+  }
+}
+
+// 更新历史参考值：用全部进度与用量历史重新估计强度
+async function handleRebuild() {
+  if (isRebuilding.value) return
+  isRebuilding.value = true
+  try {
+    const resp = await rebuildProfileMute.mutateAsync({
+      path: { project_id: currentProjectId.value! },
+    })
+    const diag = resp.profile.diagnostics
+    notifySuccess({
+      title: '历史参考值已更新',
+      description: `估计方式：${
+        resp.profile.strategy === 'REGRESSION' ? '区间回归' : '均匀参考值'
+      }；区间长度 ${resp.profile.intervalDays} 天；方程数 ${diag.intervalCount}`,
+    })
+  } catch (e) {
+    notifyError({
+      title: '重建历史参考值失败',
+      description: formatHttpError(e, '请稍后重试'),
+    })
+    console.error('Rebuild profile failed:', e)
+  } finally {
+    isRebuilding.value = false
+  }
+}
 
 // 数据未就绪引导:仅用于主体显示说明,不进行自动跳转
 type BlockInfo = { title: string; description: string; target: string; label: string } | null
@@ -101,8 +170,39 @@ async function goToConfirm() {
     <div v-else class="space-y-4">
       <ReportSteps :current="3" />
       <div class="card">
-        <div class="card-head"><div class="card-title">工序资源分配</div></div>
+        <div class="card-head">
+          <div class="card-title">工序资源分配</div>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-sm" :disabled="isRebuilding" @click="handleRebuild">
+              <span v-if="isRebuilding" class="loading loading-spinner loading-xs"></span>
+              <span v-else class="material-symbols-outlined icon-sm">refresh</span>
+              <span>{{ isRebuilding ? '更新中...' : '更新历史参考值' }}</span>
+            </button>
+            <button class="btn btn-sm btn-info" :disabled="isGuessing" @click="handleGuess">
+              <span v-if="isGuessing" class="loading loading-spinner loading-xs"></span>
+              <span v-else class="material-symbols-outlined icon-sm">auto_awesome</span>
+              <span>{{ isGuessing ? '猜测中...' : '自动猜测分配' }}</span>
+            </button>
+          </div>
+        </div>
         <div class="card-body space-y-4">
+          <!-- 猜测结果说明 -->
+          <div
+            v-if="storeV2.guessInfo"
+            class="alert alert-sm"
+            :class="storeV2.guessInfo.warnings.length > 0 ? 'alert-warning' : 'alert-info'"
+            role="status"
+          >
+            <span class="material-symbols-outlined icon-sm">insights</span>
+            <span>
+              本批使用{{ strategyLabel }}完成分摊
+              <template v-if="storeV2.guessInfo.profileId != null">
+                （历史参考值档案 #{{ storeV2.guessInfo.profileId }}）
+              </template>
+              ，未改动的行将标记为「模型」，人工修改过的行标记为「人工」。
+            </span>
+          </div>
+
           <AllocationByTask v-model:selected-task-id="selectedTaskId" :disable-action="false" />
 
           <AllocateTable

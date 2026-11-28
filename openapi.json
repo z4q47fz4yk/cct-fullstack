@@ -2661,6 +2661,144 @@
         }
       }
     },
+    "/projects/{project_id}/allocation-guess/profile": {
+      "get": {
+        "tags": [
+          "allocation-guess"
+        ],
+        "summary": "读取当前历史参考值（强度档案）",
+        "description": "返回最新一次“重建历史参考值”的强度矩阵与诊断信息。项目尚未重建过时返回 404，此时日报猜测会使用均匀参考值。",
+        "operationId": "get_allocation_profile",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationProfileResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "尚无强度档案"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/allocation-guess/profile/rebuild": {
+      "post": {
+        "tags": [
+          "allocation-guess"
+        ],
+        "summary": "重建历史参考值",
+        "description": "用项目全部进度与用量历史重新估计工序强度并写入新档案：数据不足时得到均匀参考值（总量/总增量），方程数满足下限后用区间回归估计。此后日报批次的猜测将使用新档案。",
+        "operationId": "rebuild_allocation_profile",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationProfileRebuildResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/allocation-guess/batches/{batch_id}/guess": {
+      "post": {
+        "tags": [
+          "allocation-guess"
+        ],
+        "summary": "生成日报批次的猜测分配",
+        "description": "读取最新强度档案（无档案时即时估计），按归属比例把批次内每条确认资源总量分摊到工序，返回与 allocate 请求同构的条目（source=MODEL），前端回填后走现有 allocate → submit 流程。",
+        "operationId": "guess_batch_allocation",
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationGuessResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "批次不存在"
+          },
+          "422": {
+            "description": "项目无工序或批次未确认映射"
+          }
+        }
+      }
+    },
     "/projects/{project_id}/report-config/extract-preview": {
       "post": {
         "tags": [
@@ -7705,6 +7843,11 @@
             ],
             "title": "Cargo",
             "description": "货物类别（运输类条目）"
+          },
+          "source": {
+            "$ref": "#/components/schemas/UsageSource",
+            "description": "分配来源: MANUAL=人工填写, MODEL=模型猜测",
+            "default": "MANUAL"
           }
         },
         "type": "object",
@@ -7741,6 +7884,11 @@
             ],
             "title": "Cargo",
             "description": "货物类别（运输类条目，须与确认映射一致）"
+          },
+          "source": {
+            "$ref": "#/components/schemas/UsageSource",
+            "description": "分配来源: MANUAL=人工填写, MODEL=模型猜测（默认人工）",
+            "default": "MANUAL"
           }
         },
         "type": "object",
@@ -7750,6 +7898,297 @@
           "quantity"
         ],
         "title": "AllocationCreateItem"
+      },
+      "AllocationDiagnosticsResp": {
+        "properties": {
+          "reportIntervalMedianDays": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Reportintervalmediandays",
+            "description": "填报间隔中位数（天），0 表示无进度记录"
+          },
+          "reportIntervalP80Days": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Reportintervalp80Days",
+            "description": "填报间隔 80% 分位数（天），区间长度的选取依据"
+          },
+          "intervalDays": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Intervaldays",
+            "description": "估计所用区间长度（天）"
+          },
+          "intervalCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Intervalcount",
+            "description": "区间数量（方程数 N=T/h）"
+          },
+          "effectiveTaskCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Effectivetaskcount",
+            "description": "进度矩阵的有效维度 K'（秩诊断）"
+          },
+          "equationCountOk": {
+            "type": "boolean",
+            "title": "Equationcountok",
+            "description": "方程数是否达到下限 N>=3K'"
+          },
+          "progressCoverageDays": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Progresscoveragedays",
+            "description": "有进度记录的天数"
+          },
+          "usageRecordDays": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Usagerecorddays",
+            "description": "有实际用量的天数"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "诊断告警（方程不足、数据覆盖不足等）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportIntervalMedianDays",
+          "reportIntervalP80Days",
+          "intervalDays",
+          "intervalCount",
+          "effectiveTaskCount",
+          "equationCountOk",
+          "progressCoverageDays",
+          "usageRecordDays"
+        ],
+        "title": "AllocationDiagnosticsResp",
+        "description": "估计的诊断信息（对应报告第 3/4 章的诊断指标）。"
+      },
+      "AllocationGuessItem": {
+        "properties": {
+          "resourceName": {
+            "type": "string",
+            "title": "Resourcename",
+            "description": "资源名称"
+          },
+          "taskId": {
+            "type": "integer",
+            "title": "Taskid",
+            "description": "工序ID"
+          },
+          "quantity": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity",
+            "description": "分配数量"
+          },
+          "cargo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo",
+            "description": "货物类别（运输类条目）"
+          },
+          "source": {
+            "$ref": "#/components/schemas/UsageSource",
+            "description": "分配来源，猜测结果恒为 MODEL",
+            "default": "MODEL"
+          },
+          "weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Weight",
+            "description": "归属比例 M（0-1），用于前端展示可信程度"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resourceName",
+          "taskId",
+          "quantity",
+          "weight"
+        ],
+        "title": "AllocationGuessItem",
+        "description": "单条猜测分配（与 AllocationCreateItem 同构，附带归属份额）。"
+      },
+      "AllocationGuessResp": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/AllocationStrategy",
+            "description": "本次猜测使用的强度估计方式"
+          },
+          "profileId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profileid",
+            "description": "使用的强度档案ID；冷启动即时估计时为空"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "猜测告警"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationGuessItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "猜测的分配条目"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "items"
+        ],
+        "title": "AllocationGuessResp",
+        "description": "日报批次的猜测分配结果。"
+      },
+      "AllocationProfileEntryResp": {
+        "properties": {
+          "resourceId": {
+            "type": "integer",
+            "title": "Resourceid",
+            "description": "资源ID"
+          },
+          "resourceName": {
+            "type": "string",
+            "title": "Resourcename",
+            "description": "资源名称"
+          },
+          "taskId": {
+            "type": "integer",
+            "title": "Taskid",
+            "description": "工序ID"
+          },
+          "taskCode": {
+            "type": "string",
+            "title": "Taskcode",
+            "description": "工序编码"
+          },
+          "taskName": {
+            "type": "string",
+            "title": "Taskname",
+            "description": "工序名称"
+          },
+          "strength": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Strength",
+            "description": "强度：工序每推进 1 个百分点消耗该资源的量"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resourceId",
+          "resourceName",
+          "taskId",
+          "taskCode",
+          "taskName",
+          "strength"
+        ],
+        "title": "AllocationProfileEntryResp",
+        "description": "强度档案的单条记录：资源 × 工序的强度值。"
+      },
+      "AllocationProfileRebuildResp": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/AllocationProfileResp",
+            "description": "新建的强度档案"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "title": "AllocationProfileRebuildResp",
+        "description": "重建历史参考值的结果。"
+      },
+      "AllocationProfileResp": {
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat",
+            "description": "更新时间"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "档案ID"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/AllocationStrategy",
+            "description": "强度估计方式"
+          },
+          "intervalDays": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Intervaldays",
+            "description": "估计所用区间长度（天）"
+          },
+          "diagnostics": {
+            "$ref": "#/components/schemas/AllocationDiagnosticsResp",
+            "description": "估计诊断信息"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationProfileEntryResp"
+            },
+            "type": "array",
+            "title": "Entries",
+            "description": "强度矩阵（资源 × 工序）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "createdAt",
+          "updatedAt",
+          "id",
+          "strategy",
+          "intervalDays",
+          "diagnostics"
+        ],
+        "title": "AllocationProfileResp",
+        "description": "当前历史参考值（强度档案）。"
+      },
+      "AllocationStrategy": {
+        "type": "string",
+        "enum": [
+          "UNIFORM",
+          "REGRESSION"
+        ],
+        "title": "AllocationStrategy",
+        "description": "强度估计方式。\n\nUNIFORM：均匀参考值。历史数据不足（无用量记录、方程数不够）时的冷启动\n方式，强度取“总量 / 总进度增量”，分配结果等于按进度增量等比分摊。\nREGRESSION：区间回归。历史数据满足方程数量下限后，用非负最小二乘\n（以均匀参考值为中心的正则化）从区间聚合数据估计强度。"
       },
       "AuthErrorResp": {
         "properties": {
@@ -12576,6 +13015,11 @@
           "usageType": {
             "$ref": "#/components/schemas/UsageType",
             "description": "使用类型"
+          },
+          "source": {
+            "$ref": "#/components/schemas/UsageSource",
+            "description": "分配来源: MANUAL=人工填写, MODEL=模型计算",
+            "default": "MANUAL"
           }
         },
         "type": "object",
@@ -12706,6 +13150,11 @@
           "usageType": {
             "$ref": "#/components/schemas/UsageType",
             "description": "使用类型"
+          },
+          "source": {
+            "$ref": "#/components/schemas/UsageSource",
+            "description": "分配来源: MANUAL=人工填写, MODEL=模型计算",
+            "default": "MANUAL"
           },
           "tags": {
             "items": {
@@ -14317,6 +14766,15 @@
         ],
         "title": "UnprocessableResp",
         "description": "422 业务逻辑验证错误响应 Schema（非 FastAPI 默认验证错误）"
+      },
+      "UsageSource": {
+        "type": "string",
+        "enum": [
+          "MANUAL",
+          "MODEL"
+        ],
+        "title": "UsageSource",
+        "description": "分配值来源。\n\nMANUAL：人工在界面上逐条填写或修改的分配；\nMODEL：由分配猜测功能（强度估计 + 归属比例）自动计算的分配。\n人工修改过的条目会以 MANUAL 覆盖，猜测结果重算时可据此识别。"
       },
       "UsageTagAssignReq": {
         "properties": {

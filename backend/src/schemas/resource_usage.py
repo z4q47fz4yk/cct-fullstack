@@ -21,6 +21,18 @@ class UsageType(enum.StrEnum):
     PLANNED = "PLANNED"
 
 
+class UsageSource(enum.StrEnum):
+    """分配值来源。
+
+    MANUAL：人工在界面上逐条填写或修改的分配；
+    MODEL：由分配猜测功能（强度估计 + 归属比例）自动计算的分配。
+    人工修改过的条目会以 MANUAL 覆盖，猜测结果重算时可据此识别。
+    """
+
+    MANUAL = "MANUAL"
+    MODEL = "MODEL"
+
+
 class UsageFields:
     """资源使用字段定义命名空间（仅约束 + 中文 description）。"""
 
@@ -30,6 +42,10 @@ class UsageFields:
     Quantity = Annotated[float, Field(gt=0, description="使用量")]
     UsageType = Annotated[
         UsageType, Field(description="使用类型: ACTUAL=实际, PLANNED=计划")
+    ]
+    Source = Annotated[
+        UsageSource,
+        Field(description="分配来源: MANUAL=人工填写, MODEL=模型计算"),
     ]
 
     # Resp 中可空的关联字段
@@ -99,6 +115,10 @@ class ResourceUsageResp(CamelCaseRespMixin, TimeStampRespMixin):
         default=None, description="手动录入批次信息"
     )
     usage_type: UsageType = Field(description="使用类型")
+    source: UsageSource = Field(
+        default=UsageSource.MANUAL,
+        description="分配来源: MANUAL=人工填写, MODEL=模型计算",
+    )
 
 
 class ResourceUsageWithTagsResp(ResourceUsageResp):
@@ -154,6 +174,8 @@ class ResourceUsageBatchResp(CamelCaseRespMixin):
 
 
 __all__ = [
+    "UsageType",
+    "UsageSource",
     "ResourceUsageUpdate",
     "ResourceUsageResp",
     "ResourceUsageWithTagsResp",

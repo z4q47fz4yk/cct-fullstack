@@ -25,7 +25,7 @@ from src.schemas.daily_report import (
     SubmitConflictError,
     SubmitResp,
 )
-from src.schemas.resource_usage import UsageType
+from src.schemas.resource_usage import UsageSource, UsageType
 from src.schemas.task import TaskSummary
 from src.utils.daily_report_parser import parse_daily_report
 from src.utils.query import project_count_filter, project_filter
@@ -316,12 +316,13 @@ class DailyReportService:
             tmp = task_ids.difference(task_ids_in_db)
             raise ValueError(f"以下任务不存在：{tmp}")
 
-        # 4. 构建 resp
+        # 4. 构建 resp（source 透传：人工填写 MANUAL，猜测采纳 MODEL）
         resp = [
             AllocateRespItem(
                 resource_name=alloc.resource_name,
                 quantity=alloc.quantity,
                 cargo=alloc.cargo,
+                source=alloc.source,
                 task=TaskSummary.model_validate(tasks_map[alloc.task_id]),
             )
             for alloc in allocations
@@ -526,12 +527,20 @@ class DailyReportService:
                     f"请拆分日报或调整分配"
                 )
             cargo = next(iter(cargos), None)
+            # 合并条目的来源：任一分量是人工填写（MANUAL）即记 MANUAL——
+            # 人工值优先于模型猜测，猜测结果重算时可据此识别人工覆盖。
+            group_source = (
+                UsageSource.MANUAL
+                if any(it.source == UsageSource.MANUAL for it in items)
+                else UsageSource.MODEL
+            )
             usage = TaskResourceUsage(
                 task_id=task_id,
                 resource_id=cast(int, resource_map[resource_name].id),
                 usage_date=batch.usage_date,
                 quantity=sum(item.quantity for item in items),
                 batch_id=batch_id,
+                source=group_source,
                 project_id=self.project_id,
             )  # type: ignore
             usages_to_create.append(usage)

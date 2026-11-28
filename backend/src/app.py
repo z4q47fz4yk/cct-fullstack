@@ -10,6 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from src.routers import (
     ai,
+    allocation_guess,
     auth,
     chart,
     daily_report,
@@ -89,6 +90,7 @@ app.include_router(resource_public.router)
 app.include_router(resource_stats.router)
 app.include_router(resource_usage.router)
 app.include_router(daily_report.router)
+app.include_router(allocation_guess.router)
 app.include_router(report_config.router)
 app.include_router(optimize.router)
 app.include_router(tag.router)
