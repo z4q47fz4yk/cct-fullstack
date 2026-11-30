@@ -166,6 +166,9 @@ class OptimizationRequest:
     persons_per_room: int = 4
     # 现值折现的日历锚点（自然月结算用）；None 时退回旧 30 天结算口径
     anchor_date: Optional[dt.date] = None
+    # 验收窗口：{task_id: [第几天, ...]}。设窗口的工序按窗口取整开始，
+    # 且不参与加速与开始偏移（工期、开始日均固定）
+    window_days: Dict[int, List[int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -275,6 +278,16 @@ _CATEGORY_INDEX = {
 }
 
 
+def _snap_to_window(es: float, windows: list[int] | None) -> float:
+    """把开始时间取整到首个不早于它的验收窗口；无窗口时原样返回。"""
+    if not windows:
+        return es
+    for w in windows:
+        if w >= es:
+            return float(w)
+    return es
+
+
 def compute_total_time(
     durations: List[float],
     start_offsets: List[int],
@@ -282,12 +295,14 @@ def compute_total_time(
     graph: Dict[int, List[tuple[int, str, int]]],
     task_ids: List[int],
     task_id_to_idx: Dict[int, int],
+    window_days: Optional[Dict[int, List[int]]] = None,
 ) -> tuple[float, Dict[int, float]]:
     """
     根据任务工期和开始偏移计算总工期和每个任务的最早开始时间。
 
     使用拓扑排序处理依赖关系（FS/SS/FF 均支持有符号 lag）。
     负 lag 允许后继提前/重叠；所有开始时间统一截断到不小于 0。
+    带验收窗口的任务（window_days）在依赖推导结束后取整到首个窗口日。
 
     Args:
         durations: 每个任务（按 task_ids 顺序）的工期
@@ -296,18 +311,22 @@ def compute_total_time(
         graph: 邻接表 {predecessor_id: [(successor_id, dependency_type, lag), ...]}
         task_ids: 任务ID列表
         task_id_to_idx: 任务ID到索引的映射
+        window_days: 验收窗口 {task_id: [第几天, ...]}
 
     Returns:
         (total_duration, earliest_start_dict)
         - total_duration: 总工期（天）
         - earliest_start_dict: {task_id: earliest_start} 每个任务的最早开始时间
     """
+    windows = window_days or {}
     in_deg = in_degree.copy()
     earliest_start: Dict[int, float] = {}
     queue: deque[int] = deque([tid for tid in task_ids if in_deg[tid] == 0])
 
     for tid in queue:
-        earliest_start[tid] = start_offsets[task_id_to_idx[tid]]
+        earliest_start[tid] = _snap_to_window(
+            start_offsets[task_id_to_idx[tid]], windows.get(tid)
+        )
 
     processed: set[int] = set(queue)
 
@@ -336,6 +355,10 @@ def compute_total_time(
                 earliest_start[succ] = es
             in_deg[succ] -= 1
             if in_deg[succ] == 0 and succ not in processed:
+                # 入度归零时所有前置已处理完，开始时间确定，再取整到验收窗口。
+                earliest_start[succ] = _snap_to_window(
+                    earliest_start[succ], windows.get(succ)
+                )
                 processed.add(succ)
                 queue.append(succ)
 
@@ -670,6 +693,7 @@ class ConstructionProblem(Problem):
         housing_resource_carbon_factor: float = 0.0,
         housing_safety_factor: float = 1.2,
         persons_per_room: int = 4,
+        window_days: Optional[Dict[int, List[int]]] = None,
         **kwargs,
     ):
         """
@@ -696,6 +720,8 @@ class ConstructionProblem(Problem):
                 周转配置折减的有效因子，优化层直接使用；0 表示无用房排放）
             housing_safety_factor: 临时用房安全系数
             persons_per_room: 每间临时用房人数
+            window_days: 验收窗口 {task_id: [第几天, ...]}；这些工序的模式与
+                偏移被固定为 0，开始时间按窗口取整
         """
         super().__init__(
             n_var=n_tasks * 2,
@@ -736,6 +762,22 @@ class ConstructionProblem(Problem):
         self.housing_resource_carbon_factor = housing_resource_carbon_factor
         self.housing_safety_factor = housing_safety_factor
         self.persons_per_room = persons_per_room
+        self.window_days = window_days or {}
+        # 设了验收窗口的工序不参与加速与偏移：模式、偏移位在解码时清零
+        self.fixed_mask = np.array(
+            [tid in self.window_days for tid in task_ids], dtype=bool
+        )
+
+    def _apply_fixed_mask(
+        self, modes: np.ndarray, offsets: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """把验收窗口工序的模式与偏移清零，其余工序保持不变。"""
+        if not self.fixed_mask.any():
+            return modes, offsets
+        return (
+            np.where(self.fixed_mask, 0, modes),
+            np.where(self.fixed_mask, 0, offsets),
+        )
 
     def _compute_housing_rooms(self, peak_personnel: int) -> int:
         """计算临时用房间数
@@ -817,6 +859,7 @@ class ConstructionProblem(Problem):
             xi_int = xi.astype(int)
             modes = xi_int[: self.n_tasks]
             offsets = xi_int[self.n_tasks :]
+            modes, offsets = self._apply_fixed_mask(modes, offsets)
 
             # 调整后工期
             T_G = get_adjusted_durations_vectorized(
@@ -841,6 +884,7 @@ class ConstructionProblem(Problem):
                 self.graph,
                 self.task_ids,
                 self.task_id_to_idx,
+                self.window_days,
             )
 
             earliest_starts_array = np.array(
@@ -1122,6 +1166,7 @@ def build_problem(
         housing_resource_carbon_factor=request.housing_resource_carbon_factor,
         housing_safety_factor=request.housing_safety_factor,
         persons_per_room=request.persons_per_room,
+        window_days=request.window_days,
     )
 
     return problem, nsga2_config
@@ -1224,6 +1269,7 @@ def run_optimization(
         xi = res.X[i].astype(int)
         modes = xi[: problem.n_tasks]
         offsets = xi[problem.n_tasks :]
+        modes, offsets = problem._apply_fixed_mask(modes, offsets)
 
         # 计算最早开始时间
         T_G = get_adjusted_durations_vectorized(
@@ -1236,6 +1282,7 @@ def run_optimization(
             problem.graph,
             problem.task_ids,
             problem.task_id_to_idx,
+            request.window_days,
         )
 
         earliest_starts_array = np.array(

@@ -17,6 +17,19 @@ class DependencyType(str, enum.Enum):
     FF = "FF"  # Finish-to-Finish (完成-完成)
 
 
+def validate_window_days(v: list[int] | None) -> list[int] | None:
+    """校验验收窗口：严格递增的正整数列表。"""
+    if v is None:
+        return None
+    if not v:
+        raise ValueError("验收窗口不能为空列表，清除窗口请传 null")
+    if any(w < 1 for w in v):
+        raise ValueError("验收窗口必须为正整数（项目第几天）")
+    if v != sorted(set(v)):
+        raise ValueError("验收窗口必须严格递增且不重复")
+    return v
+
+
 # =============================================================================
 # 错误响应 Schema
 # =============================================================================
@@ -88,6 +101,13 @@ class TaskCreate(TaskBase):
         default=None, description="关联区块ID列表（可多选）"
     )
     building_id: int | None = Field(default=None, description="关联楼栋ID（可选）")
+    window_days: list[int] | None = Field(
+        default=None,
+        description=(
+            "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖"
+            "推导结果之后的首个窗口日，且不参与加速与开始偏移"
+        ),
+    )
 
     @field_validator("code")
     @classmethod
@@ -97,6 +117,12 @@ class TaskCreate(TaskBase):
         if not v:
             raise ValueError("工序编码不能为空")
         return v
+
+    @field_validator("window_days")
+    @classmethod
+    def validate_window_days_field(cls, v: list[int] | None) -> list[int] | None:
+        """校验验收窗口。"""
+        return validate_window_days(v)
 
 
 class TaskUpdate(CamelCaseRespMixin):
@@ -128,6 +154,13 @@ class TaskUpdate(CamelCaseRespMixin):
     building_id: int | None = Field(
         default=None, description="关联楼栋ID（null 解除关联）"
     )
+    window_days: list[int] | None = Field(
+        default=None,
+        description=(
+            "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖"
+            "推导结果之后的首个窗口日，且不参与加速与开始偏移。传 null 清除"
+        ),
+    )
 
     @field_validator(
         "code", "name", "duration", "category", "completed", "sort_order", mode="before"
@@ -141,6 +174,12 @@ class TaskUpdate(CamelCaseRespMixin):
             if not value:
                 raise ValueError("工序编码不能为空")
         return value
+
+    @field_validator("window_days")
+    @classmethod
+    def validate_window_days_field(cls, v: list[int] | None) -> list[int] | None:
+        """校验验收窗口。"""
+        return validate_window_days(v)
 
 
 class TaskSummary(CamelCaseRespMixin):
@@ -178,6 +217,9 @@ class TaskResp(TaskBase, TimeStampRespMixin):
         default_factory=list, description="关联区块ID列表"
     )
     building_id: int | None = Field(description="关联楼栋ID（未关联为 null）")
+    window_days: list[int] | None = Field(
+        default=None, description="验收窗口日（项目第几天）；空表示普通工序"
+    )
 
     predecessors: list[TaskDependencyInfo] = Field(description="前置任务依赖列表")
 

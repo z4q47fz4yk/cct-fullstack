@@ -2,18 +2,28 @@ from typing import Protocol, Sequence, TypedDict
 
 
 class TaskLike(Protocol):
-    """CPM 计算所需的任务结构（实际工序与计划工序通用）"""
+    """CPM 计算所需的任务结构（实际工序与计划工序通用）
+
+    ``window_days`` 是实际工序可选具备的能力（计划工序表暂无该列），
+    因此不进协议，由实现处用 ``getattr`` 取默认 None。
+    """
 
     id: int | None
     duration: float
 
 
 class DependencyLike(Protocol):
-    """CPM 计算所需的依赖结构（实际工序与计划工序通用）"""
+    """CPM 计算所需的依赖结构（实际工序与计划工序通用）
+
+    ``type`` 用只读属性声明，使 ``DependencyType``（str 枚举）等 str 子类
+    都能满足协议，无需在 utils 层反向依赖 schemas。
+    """
 
     task_id: int
     predecessor_id: int
-    type: str
+
+    @property
+    def type(self) -> str: ...
 
 
 class TaskSchedule(TypedDict):
@@ -65,9 +75,13 @@ def calculate_critical_path(
 
     # 构建任务字典: task_id -> duration
     task_durations: dict[int, float] = {}
+    task_windows: dict[int, list[int]] = {}
     for t in tasks:
         assert t.id is not None
         task_durations[t.id] = t.duration
+        window_days = getattr(t, "window_days", None)
+        if window_days:
+            task_windows[t.id] = list(window_days)
     task_ids = set(task_durations.keys())
 
     deps = dependencies
@@ -135,6 +149,13 @@ def calculate_critical_path(
 
                 max_start = max(max_start, start_time)
             es[task_id] = max_start
+
+        # 验收窗口：开始时间取首个不早于依赖推导结果的窗口日
+        windows = task_windows.get(task_id)
+        if windows:
+            es[task_id] = next(
+                (float(w) for w in windows if w >= es[task_id]), es[task_id]
+            )
 
         ef[task_id] = es[task_id] + duration
 

@@ -353,6 +353,11 @@ class OptimizationAdapter:
             discount_rate=self.config.irr / 12,  # 年利率 → 月利率
             accelerated_ratio=self.config.accelerated_ratio,
             max_offset=self.config.max_offset,
+            window_days={
+                cast(int, t.id): list(t.window_days)
+                for t in valid_tasks
+                if t.window_days
+            },
             nsga2_config=NSGA2Config(
                 pop_size=self.config.pop_size,
                 n_generations=self.config.max_gen,

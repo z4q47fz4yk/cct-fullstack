@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from src.models.task import Task, TaskDependency
@@ -168,3 +169,85 @@ def test_build_problem_preserves_dependency_type_and_lag():
     problem, _ = build_problem(request)
 
     assert problem.graph[1] == [(2, "SS", -2)]
+
+
+def _window_task(task_id: int, duration: float, windows: list[int]) -> Task:
+    task = _task(task_id, duration)
+    task.window_days = windows
+    return task
+
+
+def test_window_snaps_optimizer_plan_and_cpm_to_first_available_window():
+    """验收窗口：依赖推导开始日早于窗口时取首个窗口日，下游按窗口起点顺延。"""
+    tasks = [_task(1, 50.0), _window_task(2, 10.0, [400, 574]), _task(3, 5.0)]
+    dependencies = [
+        _dependency(2, 1, DependencyType.FS),
+        _dependency(3, 2, DependencyType.FS, 7),
+    ]
+    windows = {2: [400, 574]}
+
+    _, nsga_starts = compute_total_time(
+        durations=[50.0, 10.0, 5.0],
+        start_offsets=[0, 0, 0],
+        in_degree={1: 0, 2: 1, 3: 1},
+        graph={1: [(2, "FS", 0)], 2: [(3, "FS", 7)], 3: []},
+        task_ids=[1, 2, 3],
+        task_id_to_idx={1: 0, 2: 1, 3: 2},
+        window_days=windows,
+    )
+    plan_result = schedule_plan(tasks, dependencies, {1: 50.0, 2: 10.0, 3: 5.0})
+    cpm_result = calculate_critical_path(tasks, dependencies)
+
+    assert nsga_starts[2] == 400
+    assert nsga_starts[3] == 417
+    assert plan_result.schedule[2] == (400.0, 410.0)
+    assert plan_result.schedule[3] == (417.0, 422.0)
+    assert cpm_result["task_schedules"][2]["es"] == 400.0
+    assert cpm_result["task_schedules"][3]["es"] == 417.0
+
+
+def test_window_skips_to_next_window_when_readiness_is_late():
+    """二次结构迟于首个窗口完成时，验收落到下一个窗口。"""
+    tasks = [_task(1, 450.0), _window_task(2, 10.0, [400, 574]), _task(3, 5.0)]
+    dependencies = [
+        _dependency(2, 1, DependencyType.FS),
+        _dependency(3, 2, DependencyType.FS, 7),
+    ]
+
+    plan_result = schedule_plan(
+        tasks,
+        dependencies,
+        {1: 450.0, 2: 10.0, 3: 5.0},
+        window_days={2: [400, 574]},
+    )
+    cpm_result = calculate_critical_path(tasks, dependencies)
+
+    assert plan_result.schedule[2] == (574.0, 584.0)
+    assert plan_result.schedule[3] == (591.0, 596.0)
+    assert cpm_result["task_schedules"][2]["es"] == 574.0
+    assert cpm_result["task_schedules"][3]["es"] == 591.0
+
+
+def test_build_problem_freezes_window_task_modes_and_offsets():
+    """验收窗口工序的模式与偏移在解码时清零，开始时间只由窗口决定。"""
+    request = OptimizationRequest(
+        session_id="test-session",
+        tasks=[
+            TaskInput(id=1, code="T-1", duration=50.0),
+            TaskInput(id=2, code="T-2", duration=10.0),
+        ],
+        dependencies=[DependencyInput(predecessor_id=1, task_id=2, type="FS", lag=0)],
+        resource_usages=[],
+        resource_costs={},
+        resource_constraints={},
+        personnel_living_carbon_factor=0.0,
+        window_days={2: [400, 574]},
+    )
+
+    problem, _ = build_problem(request)
+    modes, offsets = problem._apply_fixed_mask(
+        np.array([3, 1]), np.array([2, 3])
+    )
+
+    assert modes.tolist() == [3, 0]
+    assert offsets.tolist() == [2, 0]

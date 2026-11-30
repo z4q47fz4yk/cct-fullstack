@@ -60,6 +60,15 @@ class Task(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
         description="关联楼栋ID",
     )
 
+    window_days: list[int] | None = Field(
+        default=None,
+        sa_column=sa.Column("window_days", sa.JSON, nullable=True),
+        description=(
+            "验收窗口日（项目第几天，严格递增）；设置后该工序的开始时间"
+            "取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
+        ),
+    )
+
 
 class TaskDependency(ProjectScopeMixin, SQLModel, table=True):
     """任务依赖关系数据库模型"""

@@ -17805,6 +17805,21 @@
             ],
             "title": "Buildingid",
             "description": "关联楼栋ID（可选）"
+          },
+          "windowDays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windowdays",
+            "description": "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
           }
         },
         "type": "object",
@@ -18213,6 +18228,21 @@
             "title": "Buildingid",
             "description": "关联楼栋ID（未关联为 null）"
           },
+          "windowDays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windowdays",
+            "description": "验收窗口日（项目第几天）；空表示普通工序"
+          },
           "predecessors": {
             "items": {
               "$ref": "#/components/schemas/TaskDependencyInfo"
@@ -18431,6 +18461,21 @@
             ],
             "title": "Buildingid",
             "description": "关联楼栋ID（null 解除关联）"
+          },
+          "windowDays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windowdays",
+            "description": "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移。传 null 清除"
           }
         },
         "type": "object",
@@ -18514,6 +18559,21 @@
             ],
             "title": "Buildingid",
             "description": "关联楼栋ID（未关联为 null）"
+          },
+          "windowDays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windowdays",
+            "description": "验收窗口日（项目第几天）；空表示普通工序"
           },
           "predecessors": {
             "items": {

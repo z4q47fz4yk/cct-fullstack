@@ -261,6 +261,11 @@ async def estimate_plan(
     modes: dict[int, TaskMode] = {}
     fixed_starts: dict[int, float] = {}
     for tid, task in task_by_id.items():
+        # 验收窗口工序的工期与开始时间都由外部日历决定，不接受人工/策略调整
+        if task.window_days:
+            durations[tid] = task.duration
+            modes[tid] = TaskMode.NORMAL
+            continue
         adj = adj_by_task.get(tid)
         default_strategy = solution_strategies.get(tid)
         base = task.duration
@@ -296,7 +301,15 @@ async def estimate_plan(
             fixed_starts[tid] = float(default_strategy.start)
 
     schedule_result = schedule_plan(
-        data.tasks, data.dependencies, durations, fixed_starts
+        data.tasks,
+        data.dependencies,
+        durations,
+        fixed_starts,
+        window_days={
+            tid: list(task.window_days)
+            for tid, task in task_by_id.items()
+            if task.window_days
+        },
     )
     if schedule_result.violations:
         raise ValueError("；".join(schedule_result.violations))

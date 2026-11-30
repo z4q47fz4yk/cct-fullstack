@@ -8,9 +8,12 @@ import type { TaskResp } from '@/client/types.gen'
  * - SS: 前置开始 + lag
  * - FF: 前置结束 + lag - 本工序工期
  * 负 lag 允许提前/重叠；结果小于 0 时截断到 0。
+ * 带验收窗口的工序（windowDays）在依赖推导后取整到首个窗口日。
  */
 export function calculateStartDay(task: TaskResp, taskMap: Map<number, TaskResp>): number {
-  if (!task.predecessors || task.predecessors.length === 0) return 0
+  if (!task.predecessors || task.predecessors.length === 0) {
+    return snapToWindow(0, task.windowDays)
+  }
 
   let maxStartDay = 0
   for (const pred of task.predecessors) {
@@ -30,7 +33,14 @@ export function calculateStartDay(task: TaskResp, taskMap: Map<number, TaskResp>
       maxStartDay = Math.max(maxStartDay, candidate)
     }
   }
-  return Math.max(0, maxStartDay)
+  return snapToWindow(Math.max(0, maxStartDay), task.windowDays)
+}
+
+/** 把开始日取整到首个不早于它的验收窗口；无窗口时原样返回。 */
+export function snapToWindow(startDay: number, windowDays?: number[] | null): number {
+  if (!windowDays || windowDays.length === 0) return startDay
+  const hit = windowDays.find((day) => day >= startDay)
+  return hit ?? startDay
 }
 
 /**
