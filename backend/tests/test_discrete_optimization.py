@@ -28,6 +28,7 @@ from src.utils.nsga2_optimizer import (
     get_adjusted_durations_vectorized,
     run_optimization,
 )
+from src.utils.optimization_model import COST_EMISSION_COLUMNS
 
 
 def _problem(n_tasks: int = 3, max_offset: int = 60) -> ConstructionProblem:
@@ -36,8 +37,8 @@ def _problem(n_tasks: int = 3, max_offset: int = 60) -> ConstructionProblem:
     return ConstructionProblem(
         n_tasks=n_tasks,
         task_ids=task_ids,
-        base_costs_matrix=np.zeros((n_tasks, 5)),
-        base_emissions_matrix=np.zeros((n_tasks, 5)),
+        base_costs_matrix=np.zeros((n_tasks, COST_EMISSION_COLUMNS)),
+        base_emissions_matrix=np.zeros((n_tasks, COST_EMISSION_COLUMNS)),
         task_id_to_duration=dict.fromkeys(task_ids, 3.0),
         base_resource_usage_matrix=np.zeros((n_tasks, 0)),
         resource_constraints=np.array([]),

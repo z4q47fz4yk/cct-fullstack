@@ -26,17 +26,23 @@ from src.schemas.plan import (
 from src.services import measure_carbon
 from src.utils.carbon import get_effective_carbon_factor, get_effective_unit_price
 from src.utils.nsga2_optimizer import adjusted_duration, calculate_present_value
+from src.utils.optimization_model import (
+    COLUMN_MATERIAL,
+    COLUMN_MECHANICAL,
+    COLUMN_PERSONNEL_CONSTRUCTION,
+    COLUMN_PERSONNEL_LIVING,
+    COLUMN_SITE_UTILITIES,
+    COLUMN_TRANSPORT,
+    DAILY_MANAGEMENT_RATE,
+    mode_cost_factor,
+    mode_emission_factors,
+)
 from src.utils.plan_scheduler import schedule_plan
 from src.utils.query import project_filter
 
-# 成本/排放矩阵列序（与 nsga2_optimizer 保持一致）
-_CATEGORY_INDEX = {
-    "material": 0,
-    "mechanical": 1,
-    "personnel_construction": 2,
-    "personnel_living": 3,
-    "transport": 4,
-}
+# 管理运营费在月度快照中的合成行标识
+_MANAGEMENT_RESOURCE_ID = 0
+_MANAGEMENT_ROW_NAME = "管理运营费"
 
 
 @dataclass
@@ -66,36 +72,16 @@ class EstimateResult:
 
 
 def _category_index(category: ResourceCategory) -> int:
-    """资源类别 → 成本/排放矩阵列序（others 归入 material，乘数为 1）。"""
+    """资源类别 → 成本/排放矩阵列序。"""
     if category == ResourceCategory.machinery:
-        return _CATEGORY_INDEX["mechanical"]
+        return COLUMN_MECHANICAL
     if category == ResourceCategory.labor:
-        return _CATEGORY_INDEX["personnel_construction"]
+        return COLUMN_PERSONNEL_CONSTRUCTION
     if category == ResourceCategory.transport:
-        return _CATEGORY_INDEX["transport"]
-    return _CATEGORY_INDEX["material"]
-
-
-def _mode_multipliers(
-    t_n: float, t_g: float, mode: TaskMode
-) -> tuple[list[float], list[float]]:
-    """单任务模式乘数（与 get_mode_multipliers_vectorized 公式一致）。"""
-    delta = (t_n - t_g) / t_n if t_n > 0 else 0.0
-    accelerated = mode in (TaskMode.ACCELERATED, TaskMode.ACCELERATED_LOW_CARBON)
-    low_carbon = mode in (TaskMode.LOW_CARBON, TaskMode.ACCELERATED_LOW_CARBON)
-
-    cost = [1.0] * 5
-    emission = [1.0] * 5
-    if accelerated:
-        cost[1] = 1 + 1.5 * delta  # mechanical
-        cost[2] = 1 + 1.5 * delta  # personnel_construction
-        cost[3] = 1 - delta  # personnel_living
-        emission[3] = t_g / t_n if t_n > 0 else 1.0  # personnel_living
-    if low_carbon:
-        cost[1] = 1.2 * (1 + 1.5 * delta) if accelerated else 1.2
-        emission[1] = 0.6  # mechanical
-        emission[2] = 0.6  # personnel_construction
-    return cost, emission
+        return COLUMN_TRANSPORT
+    if category == ResourceCategory.others:
+        return COLUMN_SITE_UTILITIES
+    return COLUMN_MATERIAL
 
 
 def _iter_month_overlap(start: dt.date, end: dt.date):
@@ -112,6 +98,47 @@ def _iter_month_overlap(start: dt.date, end: dt.date):
         if days > 0:
             yield cursor, days
         cursor = next_cursor
+
+
+def _add_management_cost(
+    monthly_acc: dict[tuple[dt.date, int], dict],
+    anchor: dt.date,
+    duration: float,
+    daily_cost: float,
+    irr: float,
+) -> float:
+    """把每日管理运营费摊入月度名义成本，返回该项的现值。"""
+    if duration <= 0 or daily_cost <= 0:
+        return 0.0
+
+    end_date = anchor + dt.timedelta(days=int(math.ceil(duration)))
+    for month, days in _iter_month_overlap(anchor, end_date):
+        key = (month, _MANAGEMENT_RESOURCE_ID)
+        acc = monthly_acc.setdefault(
+            key,
+            {
+                "month": month,
+                "resource_id": _MANAGEMENT_RESOURCE_ID,
+                "resource_name": _MANAGEMENT_ROW_NAME,
+                "category": ResourceCategory.others,
+                "quantity": 0.0,
+                "cost": 0.0,
+                "emission": 0.0,
+                "bucket": None,
+                "row_type": "management",
+                "unit_price": None,
+                "carbon_factor": None,
+            },
+        )
+        acc["cost"] += daily_cost * days
+
+    return calculate_present_value(
+        0,
+        math.ceil(duration),
+        daily_cost * duration,
+        irr,
+        anchor,
+    )
 
 
 async def _load_estimate_data(
@@ -332,6 +359,7 @@ async def estimate_plan(
     task_snapshots: list[PlanTaskSnapshot] = []
     total_cost = 0.0
     total_emission = 0.0
+    base_direct_cost = 0.0
     labor_by_task: dict[int, float] = {}
     final_usage_by_resource: dict[int, float] = {}
 
@@ -340,9 +368,8 @@ async def estimate_plan(
         duration = durations[tid]
         start_day = int(math.ceil(schedule[tid][0]))
         end_day = int(math.ceil(schedule[tid][0] + duration))
-        cost_mults, emission_mults = _mode_multipliers(
-            task.duration, duration, modes[tid]
-        )
+        cost_factor = mode_cost_factor(task.duration, duration, modes[tid])
+        emission_factors = mode_emission_factors(task.duration, duration, modes[tid])
 
         task_cost = 0.0
         task_emission = 0.0
@@ -363,10 +390,11 @@ async def estimate_plan(
             eff_price = get_effective_unit_price(resource.unit_price, reuse_cfg)
             eff_factor = get_effective_carbon_factor(resource.carbon_factor, reuse_cfg)
 
-            res_cost = qty * eff_price * cost_mults[cat_idx]
-            res_emission = qty * eff_factor * emission_mults[cat_idx]
+            res_cost = qty * eff_price * cost_factor
+            res_emission = qty * eff_factor * emission_factors[cat_idx]
             task_cost += res_cost
             task_emission += res_emission
+            base_direct_cost += qty * eff_price
             final_usage_by_resource[usage_resource_id] = (
                 final_usage_by_resource.get(usage_resource_id, 0.0) + qty
             )
@@ -403,7 +431,7 @@ async def estimate_plan(
             living_emission = (
                 labor_qty
                 * data.personnel_living_factor
-                * emission_mults[_CATEGORY_INDEX["personnel_living"]]
+                * emission_factors[COLUMN_PERSONNEL_LIVING]
             )
             task_emission += living_emission
             living_rid = next(
@@ -453,6 +481,16 @@ async def estimate_plan(
                 mode=modes[tid],
             )
         )
+
+    # 每日管理运营费：按基准直接成本比例、项目总工期计取，与优化器口径一致
+    daily_management_cost = DAILY_MANAGEMENT_RATE * base_direct_cost
+    total_cost += _add_management_cost(
+        monthly_acc,
+        anchor,
+        schedule_result.critical_duration,
+        daily_management_cost,
+        data.irr / 12,
+    )
 
     # 临时用房排放：峰值人数派生（与优化器公式一致）
     total_emission += _add_housing_emission(

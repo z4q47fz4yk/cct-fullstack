@@ -24,13 +24,14 @@ from src.utils.carbon import get_effective_carbon_factor, get_effective_unit_pri
 from src.utils.query import project_filter
 
 # 资源类别映射：项目类别 → NSGA2 类别
-# 项目使用 "machinery"，NSGA2 使用 "mechanical"
-CATEGORY_MAP: dict[str, str | None] = {
+# 项目使用 "machinery"，NSGA2 使用 "mechanical"；
+# "others"（施工区水电、污水处理、燃料）计入施工区水电碳排 E_S，随工期缩放
+CATEGORY_MAP: dict[str, str] = {
     "material": "material",
     "machinery": "mechanical",
     "labor": "labor",
     "transport": "transport",
-    "others": None,  # NSGA2 不支持 others 类别，跳过
+    "others": "site_utilities",
 }
 
 
@@ -285,15 +286,13 @@ class OptimizationAdapter:
             for u in data.aggregated_usages
         ]
 
-        # 4. 转换 resource_costs（处理类别映射，过滤无效资源）
+        # 4. 转换 resource_costs（处理类别映射）
         #    同时应用资源周转预修正（复用 src.utils.carbon 共享函数）
         resource_costs: dict[int, ResourceCostInfo] = {}
         for r in data.resources:
             if r.id is None:
                 continue
-            nsga2_cat = CATEGORY_MAP.get(r.category.value)
-            if nsga2_cat is None:
-                continue  # 跳过 others 类别
+            nsga2_cat = CATEGORY_MAP[r.category.value]
 
             reuse_cfg = data.reuse_config_by_resource.get(r.id)
 

@@ -13910,7 +13910,7 @@
           "resourceId": {
             "type": "integer",
             "title": "Resourceid",
-            "description": "资源ID（临时用房等推导项可为0）"
+            "description": "资源ID（管理运营费、临时用房等推导项为0）"
           },
           "resourceName": {
             "type": "string",
@@ -13951,7 +13951,7 @@
           "rowType": {
             "type": "string",
             "title": "Rowtype",
-            "description": "行类型：resource=真实资源 / living=人员生活 / housing=临时用房",
+            "description": "行类型：resource=真实资源 / living=人员生活 / housing=临时用房 / management=管理运营费",
             "default": "resource"
           },
           "unitPrice": {

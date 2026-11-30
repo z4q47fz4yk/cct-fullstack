@@ -28,6 +28,7 @@ from src.utils.nsga2_optimizer import (
     OptimizationResult,
     ProgressCallback,
 )
+from src.utils.optimization_model import COST_EMISSION_COLUMNS
 
 # 使用独立项目 ID 避免与现有测试数据冲突
 PID = 9001
@@ -470,8 +471,8 @@ def test_compute_peak_personnel_basic():
     problem = ConstructionProblem(
         n_tasks=2,
         task_ids=[1, 2],
-        base_costs_matrix=np.zeros((2, 5)),
-        base_emissions_matrix=np.zeros((2, 5)),
+        base_costs_matrix=np.zeros((2, COST_EMISSION_COLUMNS)),
+        base_emissions_matrix=np.zeros((2, COST_EMISSION_COLUMNS)),
         task_id_to_duration={1: 10.0, 2: 8.0},
         base_resource_usage_matrix=np.zeros((2, 0)),
         resource_constraints=np.array([]),
@@ -497,8 +498,8 @@ def test_compute_peak_personnel_no_labor():
     problem = ConstructionProblem(
         n_tasks=1,
         task_ids=[1],
-        base_costs_matrix=np.zeros((1, 5)),
-        base_emissions_matrix=np.zeros((1, 5)),
+        base_costs_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
+        base_emissions_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
         task_id_to_duration={1: 10.0},
         base_resource_usage_matrix=np.zeros((1, 0)),
         resource_constraints=np.array([]),
@@ -550,8 +551,8 @@ def test_compute_peak_personnel_counts_subday_duration():
     problem = ConstructionProblem(
         n_tasks=1,
         task_ids=[1],
-        base_costs_matrix=np.zeros((1, 5)),
-        base_emissions_matrix=np.zeros((1, 5)),
+        base_costs_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
+        base_emissions_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
         task_id_to_duration={1: 1.0},
         base_resource_usage_matrix=np.zeros((1, 0)),
         resource_constraints=np.array([]),
@@ -581,8 +582,8 @@ def test_compute_housing_rooms_with_zero_carbon_factor():
     problem = ConstructionProblem(
         n_tasks=1,
         task_ids=[1],
-        base_costs_matrix=np.zeros((1, 5)),
-        base_emissions_matrix=np.zeros((1, 5)),
+        base_costs_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
+        base_emissions_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
         task_id_to_duration={1: 10.0},
         base_resource_usage_matrix=np.zeros((1, 0)),
         resource_constraints=np.array([]),
@@ -606,8 +607,8 @@ def test_compute_housing_rooms_disabled_when_not_configured():
     problem = ConstructionProblem(
         n_tasks=1,
         task_ids=[1],
-        base_costs_matrix=np.zeros((1, 5)),
-        base_emissions_matrix=np.zeros((1, 5)),
+        base_costs_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
+        base_emissions_matrix=np.zeros((1, COST_EMISSION_COLUMNS)),
         task_id_to_duration={1: 10.0},
         base_resource_usage_matrix=np.zeros((1, 0)),
         resource_constraints=np.array([]),

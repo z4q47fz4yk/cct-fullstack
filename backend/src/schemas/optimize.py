@@ -37,10 +37,13 @@ class RunModelVersion:
 
     # 连续变量决策 + 评估入口截断的旧口径，版本号引入前的历史运行
     LEGACY = 1
-    # 整数决策变量 + 加速工期取整的当前口径
+    # 整数决策变量 + 加速工期取整
     INTEGER_SEARCH = 2
+    # 施工模式成本与碳排按数学模型重标定：加速直接成本曲线、低碳系数、
+    # 每日管理运营费、机械设备碳排调整系数
+    MODE_COST_CARBON = 3
 
-    CURRENT = INTEGER_SEARCH
+    CURRENT = MODE_COST_CARBON
 
 
 class ConstraintFields:

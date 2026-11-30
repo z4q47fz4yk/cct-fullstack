@@ -26,6 +26,18 @@ from pymoo.operators.repair.rounding import RoundingRepair
 from pymoo.operators.sampling.rnd import IntegerRandomSampling
 from pymoo.optimize import minimize
 
+from src.utils.optimization_model import (
+    COLUMN_MATERIAL,
+    COLUMN_MECHANICAL,
+    COLUMN_PERSONNEL_CONSTRUCTION,
+    COLUMN_PERSONNEL_LIVING,
+    COLUMN_SITE_UTILITIES,
+    COLUMN_TRANSPORT,
+    COST_EMISSION_COLUMNS,
+    DAILY_MANAGEMENT_RATE,
+    get_mode_factors_vectorized,
+)
+
 # 整数决策与加速工期取整改变了目标值口径（成本、碳排、工期的具体含义与旧版不同），
 # 变更前落库的 OptimizationRun 与本版本结果不可比。版本号定义在
 # ``src.schemas.optimize.RunModelVersion``：新运行写入当前版本，历史运行由迁移补标
@@ -268,15 +280,6 @@ class ProgressCallback(ABC):
 # 算法核心
 # ============================================================================
 
-# 资源类别在成本/排放矩阵中的列索引
-_CATEGORY_INDEX = {
-    "material": 0,
-    "mechanical": 1,
-    "personnel_construction": 2,
-    "personnel_living": 3,
-    "transport": 4,
-}
-
 
 def _snap_to_window(es: float, windows: list[int] | None) -> float:
     """把开始时间取整到首个不早于它的验收窗口；无窗口时原样返回。"""
@@ -501,67 +504,6 @@ def get_adjusted_durations_vectorized(
     return np.where(accelerated, np.minimum(T_N, rounded), T_N)
 
 
-def get_mode_multipliers_vectorized(
-    T_N: np.ndarray,
-    T_G: np.ndarray,
-    modes: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """
-    向量化版本：获取所有任务的成本乘数和排放乘数矩阵。
-
-    成本/排放矩阵的列顺序：material, mechanical, personnel_construction,
-    personnel_living, transport
-
-    Args:
-        T_N: 原始工期数组
-        T_G: 调整后工期数组
-        modes: 模式数组
-
-    Returns:
-        (cost_multipliers, emission_multipliers)
-    """
-    n_tasks = len(modes)
-    cost_mults = np.ones((n_tasks, 5), dtype=np.float64)
-    emission_mults = np.ones((n_tasks, 5), dtype=np.float64)
-
-    # 模式 1: 加速施工
-    # 成本：机械设备 +50%×ΔT/T，人工 +50%×ΔT/T，生活人员 -ΔT/T
-    # 排放：机械设备正常，生活人员 × T_G/T_N（工期缩短则人员生活碳排减少）
-    mask_acc = modes == 1
-    if np.any(mask_acc):
-        delta = (T_N[mask_acc] - T_G[mask_acc]) / T_N[mask_acc]
-        cost_mults[mask_acc, 1] = 1 + 1.5 * delta  # mechanical
-        cost_mults[mask_acc, 2] = 1 + 1.5 * delta  # personnel_construction
-        cost_mults[mask_acc, 3] = 1 - delta  # personnel_living
-        emission_mults[mask_acc, 3] = T_G[mask_acc] / T_N[mask_acc]  # personnel_living
-
-    # 模式 2: 低碳施工
-    # 成本：机械设备 +20%
-    # 排放：机械设备 -40%，人工 -40%
-    mask_lc = modes == 2
-    if np.any(mask_lc):
-        cost_mults[mask_lc, 1] = 1.2  # mechanical
-        emission_mults[mask_lc, 1] = 0.6  # mechanical
-        emission_mults[mask_lc, 2] = 0.6  # personnel_construction
-
-    # 模式 3: 加速且低碳
-    # 成本：机械设备 1.2×(1+1.5×ΔT/T)，人工 +50%×ΔT/T，生活人员 -ΔT/T
-    # 排放：机械设备 -40%，人工 -40%，生活人员 × T_G/T_N
-    mask_acc_lc = modes == 3
-    if np.any(mask_acc_lc):
-        delta = (T_N[mask_acc_lc] - T_G[mask_acc_lc]) / T_N[mask_acc_lc]
-        cost_mults[mask_acc_lc, 1] = 1.2 * (1 + 1.5 * delta)  # mechanical
-        cost_mults[mask_acc_lc, 2] = 1 + 1.5 * delta  # personnel_construction
-        cost_mults[mask_acc_lc, 3] = 1 - delta  # personnel_living
-        emission_mults[mask_acc_lc, 1] = 0.6  # mechanical
-        emission_mults[mask_acc_lc, 2] = 0.6  # personnel_construction
-        emission_mults[mask_acc_lc, 3] = (
-            T_G[mask_acc_lc] / T_N[mask_acc_lc]
-        )  # personnel_living
-
-    return cost_mults, emission_mults
-
-
 def calculate_resource_violations_vectorized(
     durations: np.ndarray,
     earliest_starts: np.ndarray,
@@ -581,9 +523,9 @@ def calculate_resource_violations_vectorized(
     ceil(T_G) 均摊到每天，再与约束比较。加速施工（模式 1/3）的 T_G 已是整天
     （见 adjusted_duration），因此 ceil(T_G) == T_G；只有名义工期不足 1 天
     时会出现一位偏差。加速使 T_G 变短，该任务对受约束资源的日用量密度随之
-    升高——这与 get_mode_multipliers_vectorized 的成本模型语义一致：数量视为
-    不变，仅成本/碳排乘数随模式变化，而约束判定反映的是「同样的总用量被压缩
-    到更短工期」。注意受约束资源仅限已显式配置 resource_constraint、且该资源
+    升高——这与 optimization_model 的成本模型语义一致：数量视为不变，仅
+    成本/碳排乘数随模式变化，而约束判定反映的是「同样的总用量被压缩到更短
+    工期」。注意受约束资源仅限已显式配置 resource_constraint、且该资源
     在该任务存在用量的列；其余资源的用量不参与约束判定。
 
     Args:
@@ -752,6 +694,11 @@ class ConstructionProblem(Problem):
             [task_id_to_duration[tid] for tid in task_ids], dtype=np.float64
         )
 
+        # 基准直接成本（标准模式下的全部直接成本），每日管理运营费按其比例计取
+        self.daily_management_cost = DAILY_MANAGEMENT_RATE * float(
+            np.sum(base_costs_matrix)
+        )
+
         # housing 配置
         self.labor_by_task_idx = (
             labor_by_task_idx
@@ -866,14 +813,16 @@ class ConstructionProblem(Problem):
                 self.base_durations, modes, self.accelerated_ratio
             )
 
-            # 成本乘数和排放乘数
-            cost_mults, emission_mults = get_mode_multipliers_vectorized(
+            # 模式对直接成本与分类碳排的系数
+            cost_factors, emission_factors = get_mode_factors_vectorized(
                 self.base_durations, T_G, modes
             )
 
             # 成本和排放
-            task_costs = np.sum(self.base_costs_matrix * cost_mults, axis=1)
-            task_emissions = np.sum(self.base_emissions_matrix * emission_mults, axis=1)
+            task_costs = np.sum(self.base_costs_matrix, axis=1) * cost_factors
+            task_emissions = np.sum(
+                self.base_emissions_matrix * emission_factors, axis=1
+            )
             total_emission = float(np.sum(task_emissions))
 
             # 计算总工期和最早开始时间
@@ -905,6 +854,16 @@ class ConstructionProblem(Problem):
                     self.discount_rate,
                     self.anchor_date,
                 )
+
+            # 每日管理运营费：费率取自基准直接成本，按项目总工期线性计取，
+            # 使成本目标随工期缩短而下降
+            pv_cost += calculate_present_value(
+                0,
+                math.ceil(total_time),
+                self.daily_management_cost * total_time,
+                self.discount_rate,
+                self.anchor_date,
+            )
 
             # peak_personnel 与 housing
             peak_personnel = self._compute_peak_personnel(T_G, earliest_starts_array)
@@ -1097,10 +1056,11 @@ def build_problem(
             j = resource_id_to_idx[usage.resource_id]
             base_resource_usage_matrix[i, j] = usage.quantity
 
-    # 成本和排放矩阵
-    # 5 列: material, mechanical, personnel_construction, personnel_living, transport
-    base_costs_matrix = np.zeros((n_tasks, 5), dtype=np.float64)
-    base_emissions_matrix = np.zeros((n_tasks, 5), dtype=np.float64)
+    # 成本和排放矩阵（列序见 optimization_model）
+    # material, mechanical, personnel_construction, personnel_living,
+    # transport, site_utilities
+    base_costs_matrix = np.zeros((n_tasks, COST_EMISSION_COLUMNS), dtype=np.float64)
+    base_emissions_matrix = np.zeros((n_tasks, COST_EMISSION_COLUMNS), dtype=np.float64)
 
     # 计算每个任务的成本和排放
     # 需要记录 labor 资源的工日数用于计算 personnel_living 碳排放
@@ -1119,24 +1079,29 @@ def build_problem(
         emission = usage.quantity * resource_info.carbon_factor
 
         if cat == "material":
-            base_costs_matrix[i, 0] += cost
-            base_emissions_matrix[i, 0] += emission
+            base_costs_matrix[i, COLUMN_MATERIAL] += cost
+            base_emissions_matrix[i, COLUMN_MATERIAL] += emission
         elif cat in ("machinery", "mechanical"):
-            base_costs_matrix[i, 1] += cost
-            base_emissions_matrix[i, 1] += emission
+            base_costs_matrix[i, COLUMN_MECHANICAL] += cost
+            base_emissions_matrix[i, COLUMN_MECHANICAL] += emission
         elif cat == "labor":
-            base_costs_matrix[i, 2] += cost  # personnel_construction
-            base_emissions_matrix[i, 2] += emission
+            base_costs_matrix[i, COLUMN_PERSONNEL_CONSTRUCTION] += cost
+            base_emissions_matrix[i, COLUMN_PERSONNEL_CONSTRUCTION] += emission
             # 记录 labor 工日数，用于计算 personnel_living 碳排放
             labor_quantities[usage.task_id] += usage.quantity
         elif cat == "transport":
-            base_costs_matrix[i, 4] += cost
-            base_emissions_matrix[i, 4] += emission
+            base_costs_matrix[i, COLUMN_TRANSPORT] += cost
+            base_emissions_matrix[i, COLUMN_TRANSPORT] += emission
+        elif cat == "site_utilities":
+            base_costs_matrix[i, COLUMN_SITE_UTILITIES] += cost
+            base_emissions_matrix[i, COLUMN_SITE_UTILITIES] += emission
 
     # 计算 personnel_living 碳排放：工日数 × 人员生活碳排放因子
     for task_id, quantity in labor_quantities.items():
         i = task_id_to_idx[task_id]
-        base_emissions_matrix[i, 3] = quantity * request.personnel_living_carbon_factor
+        base_emissions_matrix[i, COLUMN_PERSONNEL_LIVING] = (
+            quantity * request.personnel_living_carbon_factor
+        )
 
     # 资源约束
     resource_constraints = np.array(

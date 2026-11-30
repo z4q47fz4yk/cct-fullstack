@@ -51,7 +51,7 @@ class PlanMonthlyItem(CamelCaseRespMixin):
     """计划基线月度快照（逐资源逐月）。"""
 
     month: date = Field(description="月份（每月1日）")
-    resource_id: int = Field(description="资源ID（临时用房等推导项可为0）")
+    resource_id: int = Field(description="资源ID（管理运营费、临时用房等推导项为0）")
     resource_name: str = Field(description="资源名称")
     category: ResourceCategory = Field(description="资源类别")
     quantity: float = Field(description="本月用量")
@@ -60,7 +60,10 @@ class PlanMonthlyItem(CamelCaseRespMixin):
     bucket: str | None = Field(default=None, description="水电桶标记 water/electricity")
     row_type: str = Field(
         default="resource",
-        description="行类型：resource=真实资源 / living=人员生活 / housing=临时用房",
+        description=(
+            "行类型：resource=真实资源 / living=人员生活 / "
+            "housing=临时用房 / management=管理运营费"
+        ),
     )
     # TODO: 未来冻结资源参数时启用；当前仅随快照落库，不参与计算。
     unit_price: float | None = Field(
