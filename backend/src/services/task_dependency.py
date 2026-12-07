@@ -67,7 +67,7 @@ class TaskDependencyService:
         union_stmt = cte_stmt.union_all(child_stmt)
         stmt = select(distinct(union_stmt.c.pred_id)).select_from(union_stmt)
         result = (await session.exec(stmt)).all()
-        return cast(set[int], set(result))
+        return set(result)
 
     async def get_successor_ids(
         self,

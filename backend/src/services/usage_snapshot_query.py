@@ -51,7 +51,8 @@ async def fetch_usage_rows(
         ORDER BY usage_id
         """
     )
-    result = await session.exec(sql, params=params)
+    conn = await session.connection()
+    result = await conn.execute(sql, params)
     rows = result.all()
     cols = list(result.keys())
     return [dict(zip(cols, row, strict=False)) for row in rows]

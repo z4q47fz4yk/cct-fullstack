@@ -76,7 +76,9 @@ def upgrade() -> None:
     from src.models.resource_public import ResourcePublic
 
     df = pl.read_csv(file_path)
-    op.bulk_insert(ResourcePublic.__table__, df.to_dicts())  # ty:ignore[unresolved-attribute]
+    op.bulk_insert(
+        ResourcePublic.metadata.tables[ResourcePublic.__tablename__], df.to_dicts()
+    )
 
     # 3. 创建 updated_at 自动更新触发器
     op.execute(

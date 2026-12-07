@@ -302,10 +302,12 @@ async def set_chart_slices_endpoint(
         )
         session.add(slice_obj)
         await session.flush()  # 拿到 slice_obj.id
+        slice_id = slice_obj.id
+        assert slice_id is not None
         for t in item.tags:
             session.add(
                 SliceTagMapping(
-                    slice_id=slice_obj.id,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+                    slice_id=slice_id,
                     tag_id=t.tag_id,
                     tag_group=t.group,
                 )

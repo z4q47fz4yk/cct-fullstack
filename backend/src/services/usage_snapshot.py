@@ -13,12 +13,12 @@ usage_snapshot 由 alembic 迁移创建（非 ORM 表），把每条 task_resour
 
 实现说明：
 - 使用**普通** ``REFRESH MATERIALIZED VIEW``（非 CONCURRENTLY）：PG 的
-  CONCURRENTLY 不能在事务块内执行，会破坏测试嵌套事务回滚与 async 连接
+  CONCURRENTLY 不能在事务块内执行，会破坏测试嵌套事务回滚与异步会话
   模型；当前数据量级下 30 分钟全量刷新成本可接受。若未来数据显著增长，
   可改为独立 autocommit 连接 + CONCURRENTLY。
 - 可传入 ``session`` 使刷新在**同一事务/连接**内执行（测试嵌套事务内
-  可见 fixture 数据并可随回滚撤销）；默认走全局 engine（独立连接、提交）。
-- 并发控制：进程内 asyncio.Lock 防叠刷；DB 级 pg_advisory_lock 兼容
+  可见 fixture 数据并可随回滚撤销）；默认使用独立会话并提交。
+- 并发控制：进程内 asyncio.Lock 防叠刷；DB 级事务 advisory 锁定兼容
   多进程部署（跨连接串行化刷新）。
 """
 
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 #: 物化视图名（与迁移中的 CREATE MATERIALIZED VIEW 一致）
 MATVIEW_NAME = "usage_snapshot"
 
-#: advisory lock 键：任意固定 64 位值，用于多进程串行化刷新
+#: 事务级 advisory 锁定键：任意固定 64 位值，用于多进程串行化刷新
 _REFRESH_LOCK_KEY = 0x4353545F534E4150  # "CCT_SNAP" ASCII
 
 _lock = asyncio.Lock()
@@ -75,17 +75,13 @@ def is_stale() -> bool:
     return _now() - _last_refresh_dt >= dt.timedelta(seconds=_interval())
 
 
-async def _refresh_on_conn(conn) -> None:
-    """在给定连接上执行带 advisory lock 的刷新（调用方负责提交）。"""
-    await conn.exec(
-        text("SELECT pg_advisory_lock(:key)"), params={"key": _REFRESH_LOCK_KEY}
+async def _refresh_on_session(session: AsyncSession) -> None:
+    """在给定会话上执行带事务级 advisory 锁定的刷新（调用方负责提交）。"""
+    conn = await session.connection()
+    await conn.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"), {"key": _REFRESH_LOCK_KEY}
     )
-    try:
-        await conn.exec(text(f"REFRESH MATERIALIZED VIEW {MATVIEW_NAME}"))
-    finally:
-        await conn.exec(
-            text("SELECT pg_advisory_unlock(:key)"), params={"key": _REFRESH_LOCK_KEY}
-        )
+    await conn.execute(text(f"REFRESH MATERIALIZED VIEW {MATVIEW_NAME}"))
 
 
 async def refresh(
@@ -98,29 +94,33 @@ async def refresh(
 
     端点/测试调用请传入 ``session``（请求会话 / 嵌套事务会话）：刷新与其
     后查询在同一事务连接内进行，且对嵌套事务天然可回滚；后台循环调用不传
-    session（走全局 engine 独立连接并提交）。
+    session（使用独立会话并在完成后提交）。
 
     Returns:
         本次（或最近一次）成功刷新时刻（naive UTC）。
     """
     global _last_refresh_dt
-    if not force and not is_stale():
-        return _last_refresh_dt  # type: ignore[return-value]  # ty: ignore[invalid-return-type]
+    last = _last_refresh_dt
+    if not force and last is not None and not is_stale():
+        return last
 
     async with _lock:
-        if not force and not is_stale():
-            return _last_refresh_dt  # type: ignore[return-value]  # ty: ignore[invalid-return-type]
+        last = _last_refresh_dt
+        if not force and last is not None and not is_stale():
+            return last
 
         if session is not None:
-            await _refresh_on_conn(session)
+            await _refresh_on_session(session)
             await session.commit()
         else:
-            async with engine.connect() as conn:
-                await _refresh_on_conn(conn)
-                await conn.commit()
-        _last_refresh_dt = _now()
+            async with AsyncSession(engine) as bg_session:
+                await _refresh_on_session(bg_session)
+                await bg_session.commit()
+
+        now = _now()
+        _last_refresh_dt = now
         _schedule_next()
-        return _last_refresh_dt
+        return now
 
 
 async def refresh_now(session: AsyncSession | None = None) -> dt.datetime:
@@ -131,10 +131,11 @@ async def refresh_now(session: AsyncSession | None = None) -> dt.datetime:
 async def refresh_if_stale(session: AsyncSession | None = None) -> dt.datetime:
     """查询端点惰性兜底：过期/未刷新则刷一次，返回最新成功时刻。
 
-    业务查询端点不传 session（走全局 engine 独立提交刷新）。
+    业务查询端点不传 session（使用独立会话并提交刷新）。
     """
-    if not is_stale():
-        return _last_refresh_dt  # type: ignore[return-value]  # ty: ignore[invalid-return-type]
+    last = _last_refresh_dt
+    if last is not None and not is_stale():
+        return last
     return await refresh(force=True, session=session)
 
 
