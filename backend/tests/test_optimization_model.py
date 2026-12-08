@@ -1,7 +1,7 @@
 """施工模式成本与碳排系数、每日管理运营费的回归测试。
 
 覆盖数学模型的标定点与退化情形：
-- 加速直接成本曲线在「工期缩短 10%」处取 1.05；
+- 加速直接成本曲线由标定点 (r, p) 推导，默认值给出 0.55 + 0.45·T_N/T_G；
 - 工期没有实际缩短时加速不产生成本溢价，也不增加机械碳排；
 - 低碳与加速低碳的机械碳排分别为 0.75 与 0.95；
 - 施工区水电与人员生活碳排按工期比例缩放；
@@ -14,7 +14,10 @@ import datetime as dt
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
+from src.schemas.optimize import RunConfig
+from src.services.optimization_merger import validate_coefficient_consistency
 from src.utils.nsga2_optimizer import (
     ConstructionProblem,
     calculate_present_value,
@@ -25,6 +28,7 @@ from src.utils.optimization_model import (
     COLUMN_SITE_UTILITIES,
     COST_EMISSION_COLUMNS,
     DAILY_MANAGEMENT_RATE,
+    ModeCoefficients,
     get_mode_factors_vectorized,
     mode_cost_factor,
     mode_emission_factors,
@@ -206,3 +210,91 @@ def test_site_utilities_scale_with_duration_material_does_not():
     assert out["F"][0, 1] == pytest.approx(material + site_utilities + transport)
     # 加速 10 → 8 天：只有施工区水电乘 0.8
     assert out["F"][1, 1] == pytest.approx(material + site_utilities * 0.8 + transport)
+
+
+class TestCalibration:
+    """由标定参数推导加速直接成本曲线。"""
+
+    def test_default_calibration_reproduces_055_045(self):
+        coefficients = ModeCoefficients.from_calibration()
+        assert coefficients.accel_cost_intercept == pytest.approx(0.55)
+        assert coefficients.accel_cost_slope == pytest.approx(0.45)
+
+    def test_curve_passes_through_calibration_points(self):
+        coefficients = ModeCoefficients.from_calibration(
+            duration_drop=0.2, cost_rise=0.1
+        )
+        assert coefficients.accel_cost_intercept == pytest.approx(0.6)
+        assert coefficients.accel_cost_slope == pytest.approx(0.4)
+        # T_G = 0.8·T_N 处乘数为 1 + p
+        assert coefficients.accel_cost_intercept + (
+            coefficients.accel_cost_slope / 0.8
+        ) == pytest.approx(1.1)
+
+    def test_rejects_negative_intercept(self):
+        with pytest.raises(ValueError):
+            ModeCoefficients.from_calibration(duration_drop=0.1, cost_rise=0.2)
+
+    def test_run_config_rejects_invalid_calibration(self):
+        with pytest.raises(ValidationError):
+            RunConfig(calibration_duration_drop=0.1, calibration_cost_rise=0.2)
+
+    def test_run_config_defaults_match_model_defaults(self):
+        config = RunConfig()
+        assert config.accel_emission_factor == pytest.approx(1.2)
+        assert config.low_carbon_cost_rate == pytest.approx(0.1)
+        assert config.calibration_duration_drop == pytest.approx(0.1)
+        assert config.calibration_cost_rise == pytest.approx(0.05)
+
+
+def test_custom_coefficients_change_mode_factors():
+    """μ、λ 改变后成本与碳排乘数随之变化。"""
+    coefficients = ModeCoefficients.from_calibration(
+        low_carbon_cost_rate=0.2,
+        accel_emission_factor=1.5,
+    )
+
+    assert mode_cost_factor(10.0, 10.0, 2, coefficients) == pytest.approx(1.2)
+
+    factors = mode_emission_factors(10.0, 8.0, 3, coefficients)
+    assert factors[COLUMN_MECHANICAL] == pytest.approx(1.0)  # 1.5 - 2.5×0.2
+    assert factors[COLUMN_PERSONNEL_LIVING] == pytest.approx(0.8)
+
+
+def test_build_problem_carries_custom_coefficients():
+    from src.utils.nsga2_optimizer import (
+        OptimizationRequest,
+        TaskInput,
+        build_problem,
+    )
+
+    coefficients = ModeCoefficients.from_calibration(accel_emission_factor=1.5)
+    request = OptimizationRequest(
+        session_id="coefficients",
+        tasks=[TaskInput(id=1, code="A", duration=10.0)],
+        dependencies=[],
+        resource_usages=[],
+        resource_costs={},
+        resource_constraints={},
+        personnel_living_carbon_factor=0.0,
+        max_offset=0,
+        mode_coefficients=coefficients,
+    )
+
+    problem, _ = build_problem(request)
+    assert problem.mode_coefficients == coefficients
+
+
+def test_coefficient_consistency_accepts_identical_runs():
+    validate_coefficient_consistency({
+        1: (1.2, 0.1, 0.1, 0.05),
+        2: (1.2, 0.1, 0.1, 0.05),
+    })
+
+
+def test_coefficient_consistency_rejects_mixed_runs():
+    with pytest.raises(ValueError):
+        validate_coefficient_consistency({
+            1: (1.2, 0.1, 0.1, 0.05),
+            2: (1.5, 0.1, 0.1, 0.05),
+        })

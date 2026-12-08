@@ -5327,7 +5327,7 @@
           "optimize"
         ],
         "summary": "合并多个优化结果为新的 Pareto 解集",
-        "description": "将多个已完成（SUCCESS）优化运行的 Pareto 解合并，剔除被支配与目标值重复的解，返回新的非支配前缘。参与合并的运行须属于同一项目，且各运行覆盖的任务 id 集合必须一致，否则返回 422。旧模型版本的运行与当前结果不可比，返回 409。",
+        "description": "将多个已完成（SUCCESS）优化运行的 Pareto 解合并，剔除被支配与目标值重复的解，返回新的非支配前缘。参与合并的运行须属于同一项目，且各运行覆盖的任务 id 集合与施工模式系数必须一致，否则返回 422。旧模型版本的运行与当前结果不可比，返回 409。",
         "operationId": "merge_optimize_solutions",
         "parameters": [
           {
@@ -16993,6 +16993,38 @@
             "title": "Usagetype",
             "description": "使用类型: ACTUAL=实际, PLANNED=计划",
             "default": "PLANNED"
+          },
+          "accelEmissionFactor": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Accelemissionfactor",
+            "description": "加速施工的机械碳排调整系数 μ，机械碳排乘以此系数",
+            "default": 1.2
+          },
+          "lowCarbonCostRate": {
+            "type": "number",
+            "maximum": 0.4,
+            "minimum": 0.0,
+            "title": "Lowcarboncostrate",
+            "description": "低碳施工的直接成本增加系数 λ；直接成本乘 1+λ，机械碳排同时按 2.5λ 折减",
+            "default": 0.1
+          },
+          "calibrationDurationDrop": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Calibrationdurationdrop",
+            "description": "标定点的工期缩短比例 r，与直接成本增加比例共同确定加速成本曲线",
+            "default": 0.1
+          },
+          "calibrationCostRise": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Calibrationcostrise",
+            "description": "标定点的直接成本增加比例 p，与工期缩短比例共同确定加速成本曲线",
+            "default": 0.05
           }
         },
         "type": "object",
@@ -17096,6 +17128,34 @@
             "type": "string",
             "title": "Usagetype",
             "description": "使用类型: ACTUAL=实际, PLANNED=计划"
+          },
+          "accelEmissionFactor": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Accelemissionfactor",
+            "description": "加速施工的机械碳排调整系数 μ，机械碳排乘以此系数"
+          },
+          "lowCarbonCostRate": {
+            "type": "number",
+            "maximum": 0.4,
+            "minimum": 0.0,
+            "title": "Lowcarboncostrate",
+            "description": "低碳施工的直接成本增加系数 λ；直接成本乘 1+λ，机械碳排同时按 2.5λ 折减"
+          },
+          "calibrationDurationDrop": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Calibrationdurationdrop",
+            "description": "标定点的工期缩短比例 r，与直接成本增加比例共同确定加速成本曲线"
+          },
+          "calibrationCostRise": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Calibrationcostrise",
+            "description": "标定点的直接成本增加比例 p，与工期缩短比例共同确定加速成本曲线"
           }
         },
         "type": "object",
@@ -17109,7 +17169,11 @@
           "modelVersion",
           "acceleratedRatio",
           "maxOffset",
-          "usageType"
+          "usageType",
+          "accelEmissionFactor",
+          "lowCarbonCostRate",
+          "calibrationDurationDrop",
+          "calibrationCostRise"
         ],
         "title": "RunResp",
         "description": "一个优化任务的进行状态"

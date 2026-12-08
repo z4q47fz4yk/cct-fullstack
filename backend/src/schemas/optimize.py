@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 # 必须从 pydantic 导入 Field，使用 sqlmodel 的 Field 会导致 description 丢失
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from src.schemas.public.mixin import CamelCaseRespMixin, TimeStampRespMixin
 from src.schemas.public.validators import reject_explicit_none
@@ -67,6 +67,44 @@ class RunConfigFields:
     ]
     MaxOffset = Annotated[int, Field(ge=0, description="任务开始时间最大偏移量（天）")]
     UsageType = Annotated[str, Field(description="使用类型: ACTUAL=实际, PLANNED=计划")]
+    AccelEmissionFactor = Annotated[
+        float,
+        Field(
+            ge=1.0,
+            le=2.0,
+            description="加速施工的机械碳排调整系数 μ，机械碳排乘以此系数",
+        ),
+    ]
+    LowCarbonCostRate = Annotated[
+        float,
+        Field(
+            ge=0.0,
+            le=0.4,
+            description=(
+                "低碳施工的直接成本增加系数 λ；直接成本乘 1+λ，机械碳排同时按 2.5λ 折减"
+            ),
+        ),
+    ]
+    CalibrationDurationDrop = Annotated[
+        float,
+        Field(
+            gt=0.0,
+            lt=1.0,
+            description=(
+                "标定点的工期缩短比例 r，与直接成本增加比例共同确定加速成本曲线"
+            ),
+        ),
+    ]
+    CalibrationCostRise = Annotated[
+        float,
+        Field(
+            gt=0.0,
+            le=1.0,
+            description=(
+                "标定点的直接成本增加比例 p，与工期缩短比例共同确定加速成本曲线"
+            ),
+        ),
+    ]
 
 
 class ResourceConstraintCreateBase(CamelCaseRespMixin):
@@ -132,6 +170,31 @@ class RunConfig(CamelCaseRespMixin):
     max_offset: Annotated[RunConfigFields.MaxOffset, Field(default=3)]
     # 计划阶段做优化：默认按 PLANNED 用量口径
     usage_type: Annotated[RunConfigFields.UsageType, Field(default="PLANNED")]
+    # 施工模式系数（碳排放优化前可调）
+    accel_emission_factor: Annotated[
+        RunConfigFields.AccelEmissionFactor, Field(default=1.2)
+    ]
+    low_carbon_cost_rate: Annotated[
+        RunConfigFields.LowCarbonCostRate, Field(default=0.1)
+    ]
+    calibration_duration_drop: Annotated[
+        RunConfigFields.CalibrationDurationDrop, Field(default=0.1)
+    ]
+    calibration_cost_rise: Annotated[
+        RunConfigFields.CalibrationCostRise, Field(default=0.05)
+    ]
+
+    @model_validator(mode="after")
+    def validate_calibration(self):
+        """标定点必须给出正的成本曲线截距。"""
+        duration_drop = self.calibration_duration_drop
+        cost_rise = self.calibration_cost_rise
+        if cost_rise * (1 - duration_drop) / duration_drop >= 1:
+            raise ValueError(
+                "标定参数不成立：直接成本增加比例需小于 r/(1-r)，"
+                "保证加速成本曲线的截距为正"
+            )
+        return self
 
 
 class MergeOptimizeRequest(CamelCaseRespMixin):
@@ -168,6 +231,10 @@ class RunResp(CamelCaseRespMixin, TimeStampRespMixin):
     accelerated_ratio: RunConfigFields.AcceleratedRatio
     max_offset: RunConfigFields.MaxOffset
     usage_type: RunConfigFields.UsageType
+    accel_emission_factor: RunConfigFields.AccelEmissionFactor
+    low_carbon_cost_rate: RunConfigFields.LowCarbonCostRate
+    calibration_duration_drop: RunConfigFields.CalibrationDurationDrop
+    calibration_cost_rise: RunConfigFields.CalibrationCostRise
 
 
 class RunCreateResp(CamelCaseRespMixin):

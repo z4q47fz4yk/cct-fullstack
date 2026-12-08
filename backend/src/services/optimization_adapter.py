@@ -21,17 +21,22 @@ from src.models.resource_usage import TaskResourceUsage, UsageType
 from src.models.task import Task, TaskDependency
 from src.schemas.optimize import RunConfig
 from src.utils.carbon import get_effective_carbon_factor, get_effective_unit_price
+from src.utils.optimization_model import ModeCoefficients
 from src.utils.query import project_filter
 
 # 资源类别映射：项目类别 → NSGA2 类别
 # 项目使用 "machinery"，NSGA2 使用 "mechanical"；
 # "others"（施工区水电、污水处理、燃料）计入施工区水电碳排 E_S，随工期缩放
+# 临时设施 / 碳价未单列矩阵列，与 plan_estimate._category_index 的兜底口径一致
+# 计入材料列，避免优化器与计划估算出现两套成本/碳排归集。
 CATEGORY_MAP: dict[str, str] = {
     "material": "material",
     "machinery": "mechanical",
     "labor": "labor",
     "transport": "transport",
     "others": "site_utilities",
+    "temporary_facility": "material",
+    "carbon_price": "material",
 }
 
 
@@ -366,6 +371,12 @@ class OptimizationAdapter:
             housing_resource_carbon_factor=housing_carbon_factor,
             housing_safety_factor=data.project.housing_safety_factor,
             persons_per_room=data.project.persons_per_room,
+            mode_coefficients=ModeCoefficients.from_calibration(
+                duration_drop=self.config.calibration_duration_drop,
+                cost_rise=self.config.calibration_cost_rise,
+                low_carbon_cost_rate=self.config.low_carbon_cost_rate,
+                accel_emission_factor=self.config.accel_emission_factor,
+            ),
             anchor_date=(
                 data.project.actual_start_date
                 or data.project.planned_start_date

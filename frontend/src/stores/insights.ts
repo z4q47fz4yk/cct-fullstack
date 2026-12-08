@@ -38,6 +38,7 @@ import { scoreSolutions, type ScoredSolution } from '@/utils/paretoScore'
 
 // ========== 默认配置 ==========
 // 优化发生在计划阶段：usageType 默认 PLANNED（计划用量口径），与后端默认一致
+// 施工模式系数与后端默认值一致：μ=1.2、λ=0.1、标定点 10% 工期缩短 / 5% 成本增加
 const DEFAULT_CONFIG: RunConfig = {
   popSize: 50,
   maxGen: 100,
@@ -45,6 +46,10 @@ const DEFAULT_CONFIG: RunConfig = {
   acceleratedRatio: 0.8,
   maxOffset: 3,
   usageType: 'PLANNED',
+  accelEmissionFactor: 1.2,
+  lowCarbonCostRate: 0.1,
+  calibrationDurationDrop: 0.1,
+  calibrationCostRise: 0.05,
 }
 
 // ========== Store ==========
@@ -54,7 +59,12 @@ export const useInsightsStore = defineStore('insights', () => {
 
   // ========== 持久化状态 ==========
   const currentRunId = useProjectStorage<string | null>('insights:currentRunId', null)
-  const config = useProjectStorage<RunConfig>('insights:config', { ...DEFAULT_CONFIG })
+  // mergeDefaults：旧版本存储的配置缺新增参数时用默认值补齐
+  const config = useProjectStorage<RunConfig>(
+    'insights:config',
+    { ...DEFAULT_CONFIG },
+    { mergeDefaults: true },
+  )
   const weights = useProjectStorage<ParetoWeights>('insights:pareto-weights', {
     ...DEFAULT_PARETO_WEIGHTS,
   })

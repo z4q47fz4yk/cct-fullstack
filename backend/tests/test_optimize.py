@@ -617,6 +617,49 @@ async def test_create_optimize_without_name(
     assert run.name is None
 
 
+async def test_create_optimize_persists_mode_coefficients(
+    monkeypatch, snapshot_tasks, db_session: AsyncSession, client: AsyncClient
+):
+    """POST /optimize 的施工模式系数持久化到运行记录。"""
+
+    async def _noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("src.routers.optimize._background_worker", _noop)
+
+    resp = await client.post(
+        f"{_url()}",
+        json={
+            "name": "系数 #1",
+            "accelEmissionFactor": 1.5,
+            "lowCarbonCostRate": 0.2,
+            "calibrationDurationDrop": 0.2,
+            "calibrationCostRise": 0.1,
+        },
+    )
+    assert resp.status_code == 202
+    run_id = uuid.UUID(resp.json()["runId"])
+    run = await db_session.get(OptimizationRun, run_id)
+    assert run is not None
+    assert run.accel_emission_factor == pytest.approx(1.5)
+    assert run.low_carbon_cost_rate == pytest.approx(0.2)
+    assert run.calibration_duration_drop == pytest.approx(0.2)
+    assert run.calibration_cost_rise == pytest.approx(0.1)
+
+    status = (await client.get(f"{_url()}/{run_id}/running_status")).json()
+    assert status["accelEmissionFactor"] == pytest.approx(1.5)
+    assert status["lowCarbonCostRate"] == pytest.approx(0.2)
+
+
+async def test_create_optimize_rejects_invalid_calibration(client: AsyncClient):
+    """标定参数给出非正截距时返回 422。"""
+    resp = await client.post(
+        f"{_url()}",
+        json={"calibrationDurationDrop": 0.1, "calibrationCostRise": 0.2},
+    )
+    assert resp.status_code == 422
+
+
 # =============================================================================
 # 合并 Pareto 解集
 # =============================================================================

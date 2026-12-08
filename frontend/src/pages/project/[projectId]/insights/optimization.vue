@@ -227,7 +227,10 @@ function runOptionLabel(run: RunResp): string {
 const configPreview = computed(() => {
   const c = store.config
   const irrPct = c.irr !== undefined ? fmtNumber(c.irr * 100, 1) : '—'
-  return `种群 ${c.popSize} · 代数 ${c.maxGen} · 利率 ${irrPct}% · 加速比 ${c.acceleratedRatio} · 最大偏移 ${c.maxOffset}`
+  return (
+    `种群 ${c.popSize} · 代数 ${c.maxGen} · 利率 ${irrPct}% · 加速比 ${c.acceleratedRatio}` +
+    ` · 最大偏移 ${c.maxOffset} · μ ${c.accelEmissionFactor} · λ ${c.lowCarbonCostRate}`
+  )
 })
 
 // ──── 错误信息 ───────────────────────────────────────────────

@@ -71,6 +71,35 @@ def validate_task_set_consistency(run_task_sets: dict[object, list[int]]) -> Non
         raise ValueError(f"各优化运行的任务 id 集合不一致，无法合并比较: {mismatch}")
 
 
+def validate_coefficient_consistency(
+    coefficients_by_run: dict[object, tuple[float, ...]],
+) -> None:
+    """校验各运行使用的施工模式系数一致。
+
+    模式系数不同意味着目标值的计算口径不同，合并后比较没有意义。
+
+    Args:
+        coefficients_by_run: {run_id: 模式系数元组}
+
+    Raises:
+        ValueError: 存在运行的系数与其他运行不一致时抛出，消息含具体 run_id。
+    """
+    signatures = {
+        run_id: signature
+        for run_id, signature in coefficients_by_run.items()
+        if signature
+    }
+    if not signatures:
+        return
+    reference_id, reference = next(iter(signatures.items()))
+    inconsistent = [
+        run_id for run_id, signature in signatures.items() if signature != reference
+    ]
+    if inconsistent:
+        mismatch = ", ".join(str(r) for r in [reference_id, *inconsistent])
+        raise ValueError(f"各优化运行的施工模式系数不一致，无法合并比较: {mismatch}")
+
+
 def validate_task_consistency(
     solutions_by_run: dict[object, list[ParetoSolution]],
 ) -> None:

@@ -34,6 +34,8 @@ from src.utils.optimization_model import (
     COLUMN_SITE_UTILITIES,
     COLUMN_TRANSPORT,
     DAILY_MANAGEMENT_RATE,
+    DEFAULT_MODE_COEFFICIENTS,
+    ModeCoefficients,
     mode_cost_factor,
     mode_emission_factors,
 )
@@ -58,6 +60,7 @@ class EstimateData:
     project: Project
     irr: float
     accelerated_ratio: float
+    mode_coefficients: ModeCoefficients
 
 
 @dataclass
@@ -211,6 +214,7 @@ async def _load_estimate_data(
 
     irr = 0.05
     accelerated_ratio = 0.8
+    mode_coefficients = DEFAULT_MODE_COEFFICIENTS
     if source_run_id is not None:
         run = (
             await session.exec(
@@ -225,6 +229,12 @@ async def _load_estimate_data(
             raise ValueError("来源优化运行不存在或不属于当前项目")
         irr = run.irr
         accelerated_ratio = run.accelerated_ratio
+        mode_coefficients = ModeCoefficients.from_calibration(
+            duration_drop=run.calibration_duration_drop,
+            cost_rise=run.calibration_cost_rise,
+            low_carbon_cost_rate=run.low_carbon_cost_rate,
+            accel_emission_factor=run.accel_emission_factor,
+        )
 
     return EstimateData(
         tasks=tasks,
@@ -236,6 +246,7 @@ async def _load_estimate_data(
         project=project,
         irr=irr,
         accelerated_ratio=accelerated_ratio,
+        mode_coefficients=mode_coefficients,
     )
 
 
@@ -368,8 +379,12 @@ async def estimate_plan(
         duration = durations[tid]
         start_day = int(math.ceil(schedule[tid][0]))
         end_day = int(math.ceil(schedule[tid][0] + duration))
-        cost_factor = mode_cost_factor(task.duration, duration, modes[tid])
-        emission_factors = mode_emission_factors(task.duration, duration, modes[tid])
+        cost_factor = mode_cost_factor(
+            task.duration, duration, modes[tid], data.mode_coefficients
+        )
+        emission_factors = mode_emission_factors(
+            task.duration, duration, modes[tid], data.mode_coefficients
+        )
 
         task_cost = 0.0
         task_emission = 0.0

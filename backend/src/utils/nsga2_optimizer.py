@@ -35,6 +35,8 @@ from src.utils.optimization_model import (
     COLUMN_TRANSPORT,
     COST_EMISSION_COLUMNS,
     DAILY_MANAGEMENT_RATE,
+    DEFAULT_MODE_COEFFICIENTS,
+    ModeCoefficients,
     get_mode_factors_vectorized,
 )
 
@@ -156,6 +158,8 @@ class OptimizationRequest:
             配置折减的有效因子，优化层直接使用；0 表示无用房排放）
         housing_safety_factor: 临时用房安全系数
         persons_per_room: 每间临时用房人数
+        mode_coefficients: 施工模式成本与碳排系数（μ、λ、加速成本曲线的
+            截距与斜率），默认取数学模型标定值
     """
 
     session_id: str
@@ -176,6 +180,7 @@ class OptimizationRequest:
     housing_resource_carbon_factor: float = 0.0
     housing_safety_factor: float = 1.2
     persons_per_room: int = 4
+    mode_coefficients: ModeCoefficients = DEFAULT_MODE_COEFFICIENTS
     # 现值折现的日历锚点（自然月结算用）；None 时退回旧 30 天结算口径
     anchor_date: Optional[dt.date] = None
     # 验收窗口：{task_id: [第几天, ...]}。设窗口的工序按窗口取整开始，
@@ -635,6 +640,7 @@ class ConstructionProblem(Problem):
         housing_resource_carbon_factor: float = 0.0,
         housing_safety_factor: float = 1.2,
         persons_per_room: int = 4,
+        mode_coefficients: Optional[ModeCoefficients] = None,
         window_days: Optional[Dict[int, List[int]]] = None,
         **kwargs,
     ):
@@ -644,8 +650,8 @@ class ConstructionProblem(Problem):
         Args:
             n_tasks: 任务数量
             task_ids: 任务ID列表
-            base_costs_matrix: 基础成本矩阵 (n_tasks, 5)
-            base_emissions_matrix: 基础排放矩阵 (n_tasks, 5)
+            base_costs_matrix: 基础成本矩阵 (n_tasks, 6)
+            base_emissions_matrix: 基础排放矩阵 (n_tasks, 6)
             task_id_to_duration: 任务ID到工期的映射
             base_resource_usage_matrix: 资源使用量矩阵 (n_tasks, n_resources)
             resource_constraints: 资源约束上限 (n_resources,)
@@ -662,6 +668,8 @@ class ConstructionProblem(Problem):
                 周转配置折减的有效因子，优化层直接使用；0 表示无用房排放）
             housing_safety_factor: 临时用房安全系数
             persons_per_room: 每间临时用房人数
+            mode_coefficients: 施工模式成本与碳排系数；None 时取数学模型的
+                默认标定值
             window_days: 验收窗口 {task_id: [第几天, ...]}；这些工序的模式与
                 偏移被固定为 0，开始时间按窗口取整
         """
@@ -688,6 +696,7 @@ class ConstructionProblem(Problem):
         self.discount_rate = discount_rate
         self.accelerated_ratio = accelerated_ratio
         self.anchor_date = anchor_date
+        self.mode_coefficients = mode_coefficients or DEFAULT_MODE_COEFFICIENTS
 
         # 预计算原始工期数组
         self.base_durations = np.array(
@@ -815,7 +824,7 @@ class ConstructionProblem(Problem):
 
             # 模式对直接成本与分类碳排的系数
             cost_factors, emission_factors = get_mode_factors_vectorized(
-                self.base_durations, T_G, modes
+                self.base_durations, T_G, modes, self.mode_coefficients
             )
 
             # 成本和排放
@@ -1131,6 +1140,7 @@ def build_problem(
         housing_resource_carbon_factor=request.housing_resource_carbon_factor,
         housing_safety_factor=request.housing_safety_factor,
         persons_per_room=request.persons_per_room,
+        mode_coefficients=request.mode_coefficients,
         window_days=request.window_days,
     )
 

@@ -96,6 +96,24 @@ class OptimizationRun(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
     accelerated_ratio: Annotated[RunConfigFields.AcceleratedRatio, Field(default=0.8)]
     max_offset: Annotated[RunConfigFields.MaxOffset, Field(default=60)]
 
+    # 施工模式系数：迁移前的运行按默认标定值补列
+    accel_emission_factor: Annotated[
+        RunConfigFields.AccelEmissionFactor,
+        Field(default=1.2, sa_column_kwargs={"server_default": "1.2"}),
+    ]
+    low_carbon_cost_rate: Annotated[
+        RunConfigFields.LowCarbonCostRate,
+        Field(default=0.1, sa_column_kwargs={"server_default": "0.1"}),
+    ]
+    calibration_duration_drop: Annotated[
+        RunConfigFields.CalibrationDurationDrop,
+        Field(default=0.1, sa_column_kwargs={"server_default": "0.1"}),
+    ]
+    calibration_cost_rise: Annotated[
+        RunConfigFields.CalibrationCostRise,
+        Field(default=0.05, sa_column_kwargs={"server_default": "0.05"}),
+    ]
+
     # 版本号标记决策变量编码与目标值口径。DB 默认值取旧版本，迁移为历史行补标；
     # 新行由应用侧写入当前版本。绕过 ORM 的裸插入因此落在旧版本，不会误参与比较。
     model_version: int = Field(

@@ -73,6 +73,7 @@ from src.services.optimization_consumer import (
 )
 from src.services.optimization_merger import (
     merge_pareto_solutions,
+    validate_coefficient_consistency,
     validate_task_set_consistency,
 )
 from src.utils.nsga2_optimizer import (
@@ -240,8 +241,8 @@ async def list_optimize_record_result(
     description=(
         "将多个已完成（SUCCESS）优化运行的 Pareto 解合并，"
         "剔除被支配与目标值重复的解，返回新的非支配前缘。"
-        "参与合并的运行须属于同一项目，且各运行覆盖的任务 id 集合必须一致，"
-        "否则返回 422。旧模型版本的运行与当前结果不可比，返回 409。"
+        "参与合并的运行须属于同一项目，且各运行覆盖的任务 id 集合与施工模式"
+        "系数必须一致，否则返回 422。旧模型版本的运行与当前结果不可比，返回 409。"
     ),
 )
 async def merge_optimize_solutions(
@@ -274,6 +275,16 @@ async def merge_optimize_solutions(
     try:
         validate_task_set_consistency({
             run.id: sorted(s.id for s in run.task_snapshot) for run in runs
+        })
+        # 模式系数不同的运行不在同一目标空间
+        validate_coefficient_consistency({
+            run.id: (
+                run.accel_emission_factor,
+                run.low_carbon_cost_rate,
+                run.calibration_duration_drop,
+                run.calibration_cost_rise,
+            )
+            for run in runs
         })
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
@@ -348,6 +359,10 @@ async def create_optimize_record(
         irr=config.irr,
         accelerated_ratio=config.accelerated_ratio,
         max_offset=config.max_offset,
+        accel_emission_factor=config.accel_emission_factor,
+        low_carbon_cost_rate=config.low_carbon_cost_rate,
+        calibration_duration_drop=config.calibration_duration_drop,
+        calibration_cost_rise=config.calibration_cost_rise,
         usage_type=usage_type,
         model_version=RunModelVersion.CURRENT,
         status=RunStatusEnum.PENDING,
