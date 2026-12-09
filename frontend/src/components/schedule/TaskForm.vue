@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { TaskCreate, TaskUpdate, TaskResp } from '@/client'
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/valibot'
 import { vTaskCreate, vTaskUpdate } from '@/client/valibot.gen'
+import { useStructureApi } from '@/composables/useStructureApi'
 
 const { mode, initialData, isSubmitting, error } = defineProps<{
   mode: 'create' | 'edit'
@@ -17,55 +18,44 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+// 项目空间结构（区块 / 楼栋）下拉选项
+const { blocks, buildings } = useStructureApi()
+
 // 选择 schema
 const validationSchema = computed(() => (mode === 'create' ? vTaskCreate : vTaskUpdate))
 
 // 初始化表单
 const { handleSubmit, resetForm, errors, setValues, meta, defineField } = useForm({
   validationSchema: toTypedSchema(validationSchema.value),
-  initialValues: { name: '', duration: 1, code: '', description: '', completed: 0 },
+  initialValues: {
+    name: '',
+    duration: 1,
+    code: '',
+    description: '',
+    completed: 0,
+    blockId: null as number | null,
+    buildingId: null as number | null,
+  },
 })
 
 const [name, nameAttrs] = defineField('name')
 const [duration, durationAttrs] = defineField('duration')
 const [code, codeAttrs] = defineField('code')
 const [description, descriptionAttrs] = defineField('description')
-
-// ──── 完成度：百分比输入 ↔ 0–1 小数 ─────────────────────────
-// 后端 completed 语义为 0–1 小数；表单按百分比（0–100，可含小数）录入、
-// 提交前转换，避免「输入 30 显示 3000%」的语义错位与浮点尾数。
-// 录入页「当日工序进度」同样按百分比（0–100）录入（经 progress 接口的 percent 字段提交），
-// 两处用户语义一致，仅本表单在提交 TaskCreate/TaskUpdate 前做百分比 → 小数转换。
-const completedPct = ref<string | number>('')
-
-/** 0–1 小数 → 百分比显示值（保留 2 位小数，消除浮点尾数，如 0.3 → 30） */
-function toPercentInput(completed: number | null | undefined): number {
-  return Math.round((completed ?? 0) * 10000) / 100
-}
-
-/** 百分比 → 0–1 小数（保留 4 位小数，消除浮点尾数，如 30 → 0.3） */
-function toCompletedValue(pct: number): number {
-  return Math.round(pct * 100) / 10000
-}
-
-/** 非法输入的可见提示（不只靠保存按钮禁用） */
-const completedPctError = computed(() => {
-  if (mode !== 'edit') return ''
-  const raw = completedPct.value
-  if (raw === '') return '请输入 0–100 之间的数字'
-  const n = Number(raw)
-  if (!Number.isFinite(n)) return '请输入 0–100 之间的数字'
-  if (n < 0 || n > 100) return '完成度需在 0–100 之间'
-  return ''
-})
+const [completed, completedAttrs] = defineField('completed')
+const [blockId] = defineField('blockId')
+const [buildingId] = defineField('buildingId')
 
 // 编辑模式初始化
 watch(
   () => initialData,
   (data) => {
     if (data && mode === 'edit') {
-      setValues(data)
-      completedPct.value = toPercentInput(data.completed)
+      setValues({
+        ...data,
+        blockId: data.blockId ?? null,
+        buildingId: data.buildingId ?? null,
+      })
     }
   },
   { immediate: true },
@@ -73,11 +63,6 @@ watch(
 
 // 提交处理
 const onSubmit = handleSubmit((values) => {
-  // 完成度按百分比录入（0–100），提交前转换为 0–1 小数
-  if (completedPctError.value) return
-  const pct = Number(completedPct.value)
-  const completed = toCompletedValue(pct)
-
   if (mode === 'edit' && initialData) {
     // 只发送变化的字段
     const updateData: TaskUpdate = {}
@@ -85,7 +70,10 @@ const onSubmit = handleSubmit((values) => {
     if (values.name !== initialData.name) updateData.name = values.name
     if (values.description !== initialData.description) updateData.description = values.description
     if (values.duration !== initialData.duration) updateData.duration = values.duration
-    if (pct !== toPercentInput(initialData.completed)) updateData.completed = completed
+    if (values.completed !== initialData.completed) updateData.completed = values.completed
+    if (values.blockId !== (initialData.blockId ?? null)) updateData.blockId = values.blockId
+    if (values.buildingId !== (initialData.buildingId ?? null))
+      updateData.buildingId = values.buildingId
     emit('submit', updateData)
   } else {
     emit('submit', values as TaskCreate)
@@ -95,7 +83,6 @@ const onSubmit = handleSubmit((values) => {
 // 取消
 function handleCancel() {
   resetForm()
-  completedPct.value = ''
   emit('cancel')
 }
 </script>
@@ -155,26 +142,49 @@ function handleCancel() {
         </span>
       </fieldset>
 
-      <!-- 完成度 - 仅在编辑模式显示（按百分比 0–100 输入，提交时转 0–1 小数） -->
+      <!-- 完成度 - 仅在编辑模式显示 -->
       <fieldset v-if="mode === 'edit'" class="fieldset">
         <legend class="fieldset-legend">完成度</legend>
         <label class="input w-full">
           <input
-            v-model="completedPct"
+            v-model.number="completed"
+            v-bind="completedAttrs"
             :disabled="isSubmitting"
             class="w-full"
-            :class="{ 'input-error': completedPctError }"
+            :class="{ 'input-error': errors.completed }"
+            max="1"
             min="0"
-            max="100"
-            placeholder="0-100"
-            step="any"
+            placeholder="0"
+            step="0.01"
             type="number"
           />
-          <span>%</span>
+          <span>{{ Math.round((completed || 0) * 100) }}%</span>
         </label>
-        <span v-if="completedPctError" class="text-xs text-error mt-1">
-          {{ completedPctError }}
+        <span v-if="errors.completed" class="text-xs text-error mt-1">
+          {{ errors.completed }}
         </span>
+      </fieldset>
+
+      <!-- 关联区块 -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">关联区块</legend>
+        <select v-model="blockId" :disabled="isSubmitting" class="select w-full">
+          <option :value="null">不关联（项目级）</option>
+          <option v-for="block in blocks" :key="block.id" :value="block.id">
+            {{ block.name }}
+          </option>
+        </select>
+      </fieldset>
+
+      <!-- 关联楼栋 -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">关联楼栋</legend>
+        <select v-model="buildingId" :disabled="isSubmitting" class="select w-full">
+          <option :value="null">不关联（项目级）</option>
+          <option v-for="building in buildings" :key="building.id" :value="building.id">
+            {{ building.name }}
+          </option>
+        </select>
       </fieldset>
 
       <!-- 任务描述 -->
@@ -202,11 +212,7 @@ function handleCancel() {
       <button :disabled="isSubmitting" class="btn btn-ghost" type="button" @click="handleCancel">
         取消
       </button>
-      <button
-        :disabled="isSubmitting || !meta.valid || !!completedPctError"
-        class="btn btn-primary"
-        type="submit"
-      >
+      <button :disabled="isSubmitting || !meta.valid" class="btn btn-primary" type="submit">
         <span v-if="isSubmitting" class="loading loading-spinner loading-xs"></span>
         <span>{{ mode === 'edit' ? '保存' : '创建' }}</span>
       </button>

@@ -16,6 +16,8 @@ from src.dependencies.task import (
     get_task_dependency_service,
     get_task_scheduler_service,
 )
+from src.models.block import Block
+from src.models.building import Building
 from src.models.tag import Tag, TaskTag
 from src.models.task import Task, TaskDependency
 from src.schemas.public.pagination import ListResp
@@ -62,6 +64,34 @@ class UnprocessableResp(ErrorDetailResp):
 
 
 type PageParam = tuple[int, int]
+
+
+async def _ensure_scope_refs_in_project(
+    session: AsyncSession,
+    project_id: int,
+    block_id: int | None,
+    building_id: int | None,
+) -> None:
+    """校验工序关联的区块/楼栋存在且属于当前项目，否则 404。"""
+    if block_id is not None:
+        stmt = project_filter(
+            select(Block).where(col(Block.id) == block_id), Block, project_id
+        )
+        if (await session.exec(stmt)).first() is None:
+            raise HTTPException(
+                status_code=404, detail=f"区块 ID {block_id} 不存在或不属于当前项目"
+            )
+    if building_id is not None:
+        stmt = project_filter(
+            select(Building).where(col(Building.id) == building_id),
+            Building,
+            project_id,
+        )
+        if (await session.exec(stmt)).first() is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"楼栋 ID {building_id} 不存在或不属于当前项目",
+            )
 
 
 # =============================================================================
@@ -128,6 +158,8 @@ async def list_tasks(
     assembler: Annotated[TaskAssembler, Depends(get_task_assembler)],
     dep_service: Annotated[TaskDependencyService, Depends(get_task_dependency_service)],
     name: Annotated[str | None, Query()] = None,
+    block_id: Annotated[int | None, Query()] = None,
+    building_id: Annotated[int | None, Query()] = None,
     include_tags: Annotated[bool, Query()] = False,
 ):
     stmt = select(Task)
@@ -136,6 +168,10 @@ async def list_tasks(
     def filter[T](s: SelectOfScalar[T]) -> SelectOfScalar[T]:
         if name is not None:
             s = s.filter(col(Task.name).contains(name))
+        if block_id is not None:
+            s = s.filter(col(Task.block_id) == block_id)
+        if building_id is not None:
+            s = s.filter(col(Task.building_id) == building_id)
         return s
 
     stmt = filter(stmt)
@@ -250,6 +286,11 @@ async def create_task(
     # 提取前置任务ID列表
     predecessor_ids = task.predecessor_ids
 
+    # 校验关联区块/楼栋属于当前项目
+    await _ensure_scope_refs_in_project(
+        session, project.id, task.block_id, task.building_id
+    )
+
     # 如果 code 未提供，自动生成
     if not task.code:
         task.code = await code_service.generate_task_code(session)
@@ -326,7 +367,16 @@ async def update_task(
     assembler: Annotated[TaskAssembler, Depends(get_task_assembler)],
     task_update: TaskUpdate,
 ):
-    task.sqlmodel_update(task_update.model_dump(exclude_unset=True))
+    # 显式关联新区块/楼栋时校验其属于当前项目（null 表示解除关联，无需校验）
+    update_data = task_update.model_dump(exclude_unset=True)
+    await _ensure_scope_refs_in_project(
+        session,
+        project.id,
+        update_data.get("block_id"),
+        update_data.get("building_id"),
+    )
+
+    task.sqlmodel_update(update_data)
     session.add(task)
     try:
         await session.commit()

@@ -20,6 +20,8 @@ function makeTask(
     description: '',
     completed,
     isCritical,
+    blockId: null,
+    buildingId: null,
     createdAt: '',
     updatedAt: '',
   }

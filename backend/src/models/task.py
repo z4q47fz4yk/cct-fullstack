@@ -36,6 +36,23 @@ class Task(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
     duration: Annotated[TaskBaseFields.Duration, Field(default=1.0)]
     completed: Annotated[TaskBaseFields.Completed, Field(default=0.0)]
 
+    # 可选空间关联：工序可挂到项目（默认）、区块或楼栋；
+    # 区块/楼栋删除时工序保留并解除关联
+    block_id: int | None = Field(
+        default=None,
+        foreign_key="block.id",
+        ondelete="SET NULL",
+        index=True,
+        description="关联区块ID",
+    )
+    building_id: int | None = Field(
+        default=None,
+        foreign_key="building.id",
+        ondelete="SET NULL",
+        index=True,
+        description="关联楼栋ID",
+    )
+
 
 class TaskDependency(ProjectScopeMixin, SQLModel, table=True):
     """任务依赖关系数据库模型"""

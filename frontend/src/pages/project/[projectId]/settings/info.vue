@@ -13,22 +13,13 @@ import { vProjectUpdate } from '@/client'
 import PageHead from '@/components/common/PageHead.vue'
 import SearchableSelect from '@/components/common/SearchableSelect.vue'
 import SegmentControl from '@/components/common/SegmentControl.vue'
-import ResourcesView from './resources.vue'
+import BlockInfoPanel from '@/components/project-info/BlockInfoPanel.vue'
+import BuildingInfoPanel from '@/components/project-info/BuildingInfoPanel.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { FETCH_ALL_PAGE_SIZE } from '@/constants/pagination'
 import type { Resource } from '@/types/resource'
 import type { SelectOption } from '@/types/select'
-import {
-  BUILDING_TYPE_OPTIONS,
-  FIRE_RESISTANCE_LEVEL_OPTIONS,
-  FOUNDATION_LEVEL_OPTIONS,
-  PILE_FOUNDATION_LEVEL_OPTIONS,
-  SAFETY_LEVEL_OPTIONS,
-  SEISMIC_INTENSITY_OPTIONS,
-  STRUCTURE_TYPE_OPTIONS,
-  WATERPROOF_LEVEL_OPTIONS,
-} from '@/constants/projectSettings'
 import regionData from '@/assets/china_region_data.json'
 import { loadProjectExtras, saveProjectExtras } from '@/utils/projectExtras'
 
@@ -73,28 +64,6 @@ const housingResources = computed(() => housingResState.value?.data?.items ?? []
 
 const housingResourceOptions = computed<SelectOption<Resource, number | null>[]>(() =>
   housingResources.value.map((r) => ({
-    raw: r,
-    value: r.id,
-    label: r.name,
-    description: `${r.category} · ${r.unit}`,
-  })),
-)
-
-// 水电资源（项目范围内全部资源，按关键字服务端过滤）
-const utilitySearchKeyword = ref('')
-const { state: utilityResState } = useQuery(() => ({
-  ...listResourcesQuery({
-    path: { project_id: currentProjectId.value! },
-    query: {
-      name: utilitySearchKeyword.value || undefined,
-      per_page: FETCH_ALL_PAGE_SIZE,
-    },
-  }),
-  enabled: currentProjectId.value !== null,
-}))
-const utilityResources = computed(() => utilityResState.value?.data?.items ?? [])
-const utilityResourceOptions = computed<SelectOption<Resource, number | null>[]>(() =>
-  utilityResources.value.map((r) => ({
     raw: r,
     value: r.id,
     label: r.name,
@@ -175,6 +144,7 @@ const formSchema = toTypedSchema(
     image_data: v.pipe(v.nullish(v.string()), v.check(isPresent, REQUIRED_MSG)),
     // ── 前端扩展字段（本地存储，后端暂无接口；字段名与后续后端契约保持一致） ──
     building_type: v.nullish(v.pipe(v.string(), v.maxLength(20))),
+    building_category: v.nullish(v.pipe(v.string(), v.maxLength(20))),
     carbon_emission_limit_production: v.nullish(v.pipe(v.number(), v.minValue(0))),
     carbon_emission_limit_transport: v.nullish(v.pipe(v.number(), v.minValue(0))),
     carbon_emission_limit_construction: v.nullish(v.pipe(v.number(), v.minValue(0))),
@@ -198,8 +168,6 @@ const { handleSubmit, errors, defineField, resetForm, setFieldValue } = useForm(
     province: null,
     city: null,
     address: null,
-    latitude: null,
-    longitude: null,
     underground_building_area: null,
     aboveground_building_area: null,
     structure_types: [],
@@ -217,6 +185,7 @@ const { handleSubmit, errors, defineField, resetForm, setFieldValue } = useForm(
     actual_completion_date: null,
     construction_carbon_emission_limit: null,
     building_type: null,
+    building_category: null,
     carbon_emission_limit_production: null,
     carbon_emission_limit_transport: null,
     carbon_emission_limit_construction: null,
@@ -229,11 +198,7 @@ const isDirty = useIsFormDirty()
 const [name, nameAttrs] = defineField('name')
 const [description, descriptionAttrs] = defineField('description')
 const [status, statusAttrs] = defineField('status')
-const [landArea, landAreaAttrs] = defineField('land_area')
-const [buildingArea, buildingAreaAttrs] = defineField('building_area')
 const [housingResourceId, housingResourceIdAttrs] = defineField('housing_resource_id')
-const [waterResourceId, waterResourceIdAttrs] = defineField('water_resource_id')
-const [electricityResourceId, electricityResourceIdAttrs] = defineField('electricity_resource_id')
 // NOT NULL 字段：schema 为 optional（省略=不修改），但表单内空输入以 null 标记，
 // 使 vee-validate 校验拦截（无效的类型），避免"清空却静默不改"的歧义
 const [housingSafetyFactor, housingSafetyFactorAttrs] = defineField<
@@ -246,29 +211,6 @@ const [personsPerRoom, personsPerRoomAttrs] = defineField<'persons_per_room', nu
 const [province, provinceAttrs] = defineField('province')
 const [city, cityAttrs] = defineField('city')
 const [address, addressAttrs] = defineField('address')
-const [latitude, latitudeAttrs] = defineField('latitude')
-const [longitude, longitudeAttrs] = defineField('longitude')
-const [undergroundBuildingArea, undergroundBuildingAreaAttrs] = defineField(
-  'underground_building_area',
-)
-const [abovegroundBuildingArea, abovegroundBuildingAreaAttrs] = defineField(
-  'aboveground_building_area',
-)
-const [structureTypes, structureTypesAttrs] = defineField('structure_types')
-const [prefabricationRate, prefabricationRateAttrs] = defineField('prefabrication_rate')
-const [designServiceLife, designServiceLifeAttrs] = defineField('design_service_life')
-const [structuralSafetyLevel, structuralSafetyLevelAttrs] = defineField('structural_safety_level')
-const [foundationDesignLevel, foundationDesignLevelAttrs] = defineField('foundation_design_level')
-const [pileFoundationDesignLevel, pileFoundationDesignLevelAttrs] = defineField(
-  'pile_foundation_design_level',
-)
-const [fireResistanceLevel, fireResistanceLevelAttrs] = defineField('fire_resistance_level')
-const [seismicFortificationIntensity, seismicFortificationIntensityAttrs] = defineField(
-  'seismic_fortification_intensity',
-)
-const [undergroundWaterproofLevel, undergroundWaterproofLevelAttrs] = defineField(
-  'underground_waterproof_level',
-)
 const [plannedStartDate, plannedStartDateAttrs] = defineField('planned_start_date')
 const [plannedCompletionDate, plannedCompletionDateAttrs] = defineField('planned_completion_date')
 const [actualStartDate, actualStartDateAttrs] = defineField('actual_start_date')
@@ -276,7 +218,6 @@ const [actualCompletionDate, actualCompletionDateAttrs] = defineField('actual_co
 const [constructionCarbonEmissionLimit, constructionCarbonEmissionLimitAttrs] = defineField(
   'construction_carbon_emission_limit',
 )
-const [buildingType, buildingTypeAttrs] = defineField('building_type')
 const [carbonLimitProduction, carbonLimitProductionAttrs] = defineField(
   'carbon_emission_limit_production',
 )
@@ -307,8 +248,6 @@ function snapshotFromProject(p: NonNullable<typeof project.value>) {
     province: p.province ?? null,
     city: p.city ?? null,
     address: p.address ?? null,
-    latitude: p.latitude ?? null,
-    longitude: p.longitude ?? null,
     underground_building_area: p.underground_building_area,
     aboveground_building_area: p.aboveground_building_area,
     structure_types: p.structure_types ?? [],
@@ -349,20 +288,6 @@ watch(selectedProvince, (newProvince, oldProvince) => {
   if (oldProvince !== null && oldProvince !== newProvince) {
     setFieldValue('city', null)
   }
-})
-
-// 项目总建筑面积（地下 + 地上，自动汇总）
-const totalBuildingArea = computed(() => {
-  const u = undergroundBuildingArea.value ?? 0
-  const a = abovegroundBuildingArea.value ?? 0
-  return u + a
-})
-
-// 结构形式（设计稿为单选下拉）：界面单选 ↔ 接口数组契约（选中项存为单元素数组，
-// 未选择存 []；提交时统一归一为 null）。原数组中若有多项，未修改时原样保留。
-const structureTypeSingle = computed<string>({
-  get: () => structureTypes.value?.[0] ?? '',
-  set: (v) => setFieldValue('structure_types', v ? [v] : []),
 })
 
 // ─── 项目图片（设计稿：预览 + 选择/更换，≤3MB JPG/PNG/WebP） ──────
@@ -428,6 +353,9 @@ function parseNullableNumber(raw: string): number | null {
   return Number.isNaN(n) ? null : n
 }
 
+// ─── 页内 Tab：项目概况 / 区块信息 / 楼栋信息 ─────────────────
+const activeTab = ref<'overview' | 'blocks' | 'buildings'>('overview')
+
 const submit = handleSubmit(async (values) => {
   // 悬浮按钮保持可点击：请求进行中重复点击直接忽略（不通过禁用表达）
   if (isUpdatingProject.value) return
@@ -443,8 +371,6 @@ const submit = handleSubmit(async (values) => {
       province: values.province,
       city: values.city,
       address: values.address?.trim() === '' ? null : (values.address ?? null),
-      latitude: values.latitude,
-      longitude: values.longitude,
       underground_building_area: values.underground_building_area,
       aboveground_building_area: values.aboveground_building_area,
       structure_types: values.structure_types?.length ? values.structure_types : null,
@@ -472,6 +398,7 @@ const submit = handleSubmit(async (values) => {
     if (currentProjectId.value !== null) {
       saveProjectExtras(currentProjectId.value, {
         building_type: values.building_type,
+        building_category: values.building_category,
         carbon_emission_limit_production: values.carbon_emission_limit_production,
         carbon_emission_limit_transport: values.carbon_emission_limit_transport,
         carbon_emission_limit_construction: values.carbon_emission_limit_construction,
@@ -493,9 +420,6 @@ function handleCancel() {
     selectedProvince.value = formSnapshot.value.province
   }
 }
-
-// ─── 页内 Tab：项目概况 / 基础数据（设计稿 view-info） ──────────
-const activeTab = ref<'overview' | 'basedata'>('overview')
 
 // 解析后端校验错误为可读字符串
 const updateErrorMessage = computed(() =>
@@ -562,24 +486,30 @@ onBeforeRouteLeave(async () => {
         </div>
       </PageHead>
 
-      <!-- 页内 Tab（设计稿：项目概况 / 基础数据） -->
+      <!-- 页内 Tab：项目概况 / 区块信息 / 楼栋信息 -->
       <SegmentControl
         v-model="activeTab"
         :options="[
           { value: 'overview', label: '项目概况', icon: 'info' },
-          { value: 'basedata', label: '基础数据', icon: 'database' },
+          { value: 'blocks', label: '区块信息', icon: 'grid_view' },
+          { value: 'buildings', label: '楼栋信息', icon: 'apartment' },
         ]"
         aria-label="项目信息页签"
       />
 
-      <!-- 项目概况：纵向堆叠分组卡片（设计稿 view-info，每组 4 列表单网格） -->
+      <!-- 区块信息 / 楼栋信息列表（楼栋页签：先楼栋列表，后项目级卡片） -->
+      <BlockInfoPanel v-if="activeTab === 'blocks'" />
+      <BuildingInfoPanel v-if="activeTab === 'buildings'" />
+
+      <!-- 项目信息表单：项目概况 + 楼栋信息页签共用（悬浮保存按钮统一提交） -->
       <form
-        v-show="activeTab === 'overview'"
         id="project-info-form"
         class="flex flex-col gap-4"
         aria-label="项目信息表单"
         @submit.prevent="submit"
       >
+        <!-- 项目概况页签：纵向堆叠分组卡片（每组 4 列表单网格） -->
+        <div v-show="activeTab === 'overview'" class="flex flex-col gap-4">
         <!-- 基本信息 -->
         <section class="panel p-0" aria-labelledby="basic-info-title">
           <div class="card-head">
@@ -621,179 +551,6 @@ onBeforeRouteLeave(async () => {
                 <option value="COMPLETED">已完成</option>
               </select>
               <span v-if="errors.status" class="text-xs text-error">{{ errors.status }}</span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="project-description">项目描述</label>
-              <textarea
-                id="project-description"
-                v-model="description"
-                v-bind="descriptionAttrs"
-                :disabled="isUpdatingProject"
-                class="textarea w-full"
-                :class="{ 'textarea-error': errors.description }"
-                placeholder="可选，简要描述项目内容"
-                rows="3"
-              />
-              <span v-if="errors.description" class="text-xs text-error">
-                {{ errors.description }}
-              </span>
-            </div>
-          </div>
-        </section>
-
-        <!-- 建筑概况 -->
-        <section class="panel p-0" aria-labelledby="building-overview-title">
-          <div class="card-head">
-            <h2 id="building-overview-title" class="section-title m-0">建筑概况</h2>
-          </div>
-          <div class="card-body grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <div class="fieldset">
-              <label class="fieldset-label" for="underground-building-area"
-                >地下建筑面积（m²）<span class="text-error" aria-hidden="true">*</span></label
-              >
-              <label
-                class="input flex w-full items-center gap-2"
-                :class="{ 'input-error': errors.underground_building_area }"
-              >
-                <span class="material-symbols-outlined icon-sm text-primary/70" aria-hidden="true">
-                  foundation
-                </span>
-                <input
-                  id="underground-building-area"
-                  :value="undergroundBuildingArea ?? ''"
-                  v-bind="undergroundBuildingAreaAttrs"
-                  :disabled="isUpdatingProject"
-                  class="w-full bg-transparent outline-none"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="0"
-                  @input="
-                    (e) =>
-                      (undergroundBuildingArea = parseNullableNumber(
-                        (e.target as HTMLInputElement).value,
-                      ))
-                  "
-                />
-                <span class="shrink-0 text-sm text-fg-muted">m²</span>
-              </label>
-              <span v-if="errors.underground_building_area" class="text-xs text-error">
-                {{ errors.underground_building_area }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="aboveground-building-area"
-                >地上建筑面积（m²）<span class="text-error" aria-hidden="true">*</span></label
-              >
-              <label
-                class="input flex w-full items-center gap-2"
-                :class="{ 'input-error': errors.aboveground_building_area }"
-              >
-                <span class="material-symbols-outlined icon-sm text-primary/70" aria-hidden="true">
-                  apartment
-                </span>
-                <input
-                  id="aboveground-building-area"
-                  :value="abovegroundBuildingArea ?? ''"
-                  v-bind="abovegroundBuildingAreaAttrs"
-                  :disabled="isUpdatingProject"
-                  class="w-full bg-transparent outline-none"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="0"
-                  @input="
-                    (e) =>
-                      (abovegroundBuildingArea = parseNullableNumber(
-                        (e.target as HTMLInputElement).value,
-                      ))
-                  "
-                />
-                <span class="shrink-0 text-sm text-fg-muted">m²</span>
-              </label>
-              <span v-if="errors.aboveground_building_area" class="text-xs text-error">
-                {{ errors.aboveground_building_area }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="building-area-summary">项目总建筑面积（m²）</label>
-              <div
-                id="building-area-summary"
-                class="input flex w-full items-center gap-2 bg-base-content/5"
-                aria-live="polite"
-              >
-                <span class="material-symbols-outlined icon-sm text-primary/70" aria-hidden="true">
-                  domain
-                </span>
-                <span class="flex-1 text-base-content">
-                  {{ totalBuildingArea > 0 ? totalBuildingArea : '—' }}
-                </span>
-                <span class="shrink-0 text-sm text-fg-muted">m²</span>
-              </div>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="land-area">占地面积（m²）</label>
-              <label
-                class="input flex w-full items-center gap-2"
-                :class="{ 'input-error': errors.land_area }"
-              >
-                <span class="material-symbols-outlined icon-sm text-primary/70" aria-hidden="true">
-                  grid_view
-                </span>
-                <input
-                  id="land-area"
-                  :value="landArea ?? ''"
-                  v-bind="landAreaAttrs"
-                  :disabled="isUpdatingProject"
-                  class="w-full bg-transparent outline-none"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="0"
-                  @input="
-                    (e) => (landArea = parseNullableNumber((e.target as HTMLInputElement).value))
-                  "
-                />
-                <span class="shrink-0 text-sm text-fg-muted">m²</span>
-              </label>
-              <span v-if="errors.land_area" class="text-xs text-error">
-                {{ errors.land_area }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="building-area">建筑面积（m²）</label>
-              <label
-                class="input flex w-full items-center gap-2"
-                :class="{ 'input-error': errors.building_area }"
-              >
-                <span class="material-symbols-outlined icon-sm text-primary/70" aria-hidden="true">
-                  apartment
-                </span>
-                <input
-                  id="building-area"
-                  :value="buildingArea ?? ''"
-                  v-bind="buildingAreaAttrs"
-                  :disabled="isUpdatingProject"
-                  class="w-full bg-transparent outline-none"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="0"
-                  @input="
-                    (e) =>
-                      (buildingArea = parseNullableNumber((e.target as HTMLInputElement).value))
-                  "
-                />
-                <span class="shrink-0 text-sm text-fg-muted">m²</span>
-              </label>
-              <span v-if="errors.building_area" class="text-xs text-error">
-                {{ errors.building_area }}
-              </span>
             </div>
 
             <div class="fieldset">
@@ -858,68 +615,19 @@ onBeforeRouteLeave(async () => {
             </div>
 
             <div class="fieldset">
-              <label class="fieldset-label" for="building-type">建筑类型</label>
-              <select
-                id="building-type"
-                v-model="buildingType"
-                v-bind="buildingTypeAttrs"
+              <label class="fieldset-label" for="project-description">项目描述</label>
+              <textarea
+                id="project-description"
+                v-model="description"
+                v-bind="descriptionAttrs"
                 :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.building_type }"
-              >
-                <option :value="null">请选择</option>
-                <option v-for="opt in BUILDING_TYPE_OPTIONS" :key="opt" :value="opt">
-                  {{ opt }}
-                </option>
-              </select>
-              <span v-if="errors.building_type" class="text-xs text-error">
-                {{ errors.building_type }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="latitude">纬度（WGS84）</label>
-              <input
-                id="latitude"
-                :value="latitude ?? ''"
-                v-bind="latitudeAttrs"
-                :disabled="isUpdatingProject"
-                class="input w-full"
-                :class="{ 'input-error': errors.latitude }"
-                placeholder="如 39.9075"
-                type="number"
-                step="any"
-                min="-90"
-                max="90"
-                @input="
-                  (e) => (latitude = parseNullableNumber((e.target as HTMLInputElement).value))
-                "
+                class="textarea w-full"
+                :class="{ 'textarea-error': errors.description }"
+                placeholder="可选，简要描述项目内容"
+                rows="3"
               />
-              <span v-if="errors.latitude" class="text-xs text-error">
-                {{ errors.latitude }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="longitude">经度（WGS84）</label>
-              <input
-                id="longitude"
-                :value="longitude ?? ''"
-                v-bind="longitudeAttrs"
-                :disabled="isUpdatingProject"
-                class="input w-full"
-                :class="{ 'input-error': errors.longitude }"
-                placeholder="如 116.39723"
-                type="number"
-                step="any"
-                min="-180"
-                max="180"
-                @input="
-                  (e) => (longitude = parseNullableNumber((e.target as HTMLInputElement).value))
-                "
-              />
-              <span v-if="errors.longitude" class="text-xs text-error">
-                {{ errors.longitude }}
+              <span v-if="errors.description" class="text-xs text-error">
+                {{ errors.description }}
               </span>
             </div>
           </div>
@@ -1029,222 +737,6 @@ onBeforeRouteLeave(async () => {
           </div>
         </section>
 
-        <!-- 结构概况 -->
-        <section class="panel p-0" aria-labelledby="structure-title">
-          <div class="card-head">
-            <h2 id="structure-title" class="section-title m-0">结构概况</h2>
-          </div>
-          <div class="card-body grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <!-- 结构形式（设计稿：下拉选，与所有字段等宽） -->
-            <div class="fieldset">
-              <label class="fieldset-label" for="structure-type">各楼宇结构形式</label>
-              <select
-                id="structure-type"
-                v-model="structureTypeSingle"
-                v-bind="structureTypesAttrs"
-                :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.structure_types }"
-              >
-                <option value="">请选择</option>
-                <option v-for="option in STRUCTURE_TYPE_OPTIONS" :key="option" :value="option">
-                  {{ option }}
-                </option>
-              </select>
-              <span v-if="errors.structure_types" class="text-xs text-error">
-                {{ errors.structure_types }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="structural-safety-level">结构安全等级</label>
-              <select
-                id="structural-safety-level"
-                v-model="structuralSafetyLevel"
-                v-bind="structuralSafetyLevelAttrs"
-                :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.structural_safety_level }"
-              >
-                <option :value="null">请选择</option>
-                <option v-for="opt in SAFETY_LEVEL_OPTIONS" :key="opt" :value="opt">
-                  {{ opt }}
-                </option>
-              </select>
-              <span v-if="errors.structural_safety_level" class="text-xs text-error">
-                {{ errors.structural_safety_level }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="foundation-design-level">基础设计等级</label>
-              <select
-                id="foundation-design-level"
-                v-model="foundationDesignLevel"
-                v-bind="foundationDesignLevelAttrs"
-                :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.foundation_design_level }"
-              >
-                <option :value="null">请选择</option>
-                <option v-for="opt in FOUNDATION_LEVEL_OPTIONS" :key="opt" :value="opt">
-                  {{ opt }}
-                </option>
-              </select>
-              <span v-if="errors.foundation_design_level" class="text-xs text-error">
-                {{ errors.foundation_design_level }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="pile-foundation-design-level">
-                桩基设计等级（选填）
-              </label>
-              <select
-                id="pile-foundation-design-level"
-                v-model="pileFoundationDesignLevel"
-                v-bind="pileFoundationDesignLevelAttrs"
-                :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.pile_foundation_design_level }"
-              >
-                <option :value="null">请选择</option>
-                <option v-for="opt in PILE_FOUNDATION_LEVEL_OPTIONS" :key="opt" :value="opt">
-                  {{ opt }}
-                </option>
-              </select>
-              <span v-if="errors.pile_foundation_design_level" class="text-xs text-error">
-                {{ errors.pile_foundation_design_level }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="fire-resistance-level">建筑耐火等级</label>
-              <select
-                id="fire-resistance-level"
-                v-model="fireResistanceLevel"
-                v-bind="fireResistanceLevelAttrs"
-                :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.fire_resistance_level }"
-              >
-                <option :value="null">请选择</option>
-                <option v-for="opt in FIRE_RESISTANCE_LEVEL_OPTIONS" :key="opt" :value="opt">
-                  {{ opt }}
-                </option>
-              </select>
-              <span v-if="errors.fire_resistance_level" class="text-xs text-error">
-                {{ errors.fire_resistance_level }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="seismic-fortification-intensity">
-                抗震设防烈度
-              </label>
-              <select
-                id="seismic-fortification-intensity"
-                v-model="seismicFortificationIntensity"
-                v-bind="seismicFortificationIntensityAttrs"
-                :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.seismic_fortification_intensity }"
-              >
-                <option :value="null">请选择</option>
-                <option v-for="opt in SEISMIC_INTENSITY_OPTIONS" :key="opt" :value="opt">
-                  {{ opt }}
-                </option>
-              </select>
-              <span v-if="errors.seismic_fortification_intensity" class="text-xs text-error">
-                {{ errors.seismic_fortification_intensity }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="underground-waterproof-level">
-                地下工程防水等级
-              </label>
-              <select
-                id="underground-waterproof-level"
-                v-model="undergroundWaterproofLevel"
-                v-bind="undergroundWaterproofLevelAttrs"
-                :disabled="isUpdatingProject"
-                class="select w-full"
-                :class="{ 'select-error': errors.underground_waterproof_level }"
-              >
-                <option :value="null">请选择</option>
-                <option v-for="opt in WATERPROOF_LEVEL_OPTIONS" :key="opt" :value="opt">
-                  {{ opt }}
-                </option>
-              </select>
-              <span v-if="errors.underground_waterproof_level" class="text-xs text-error">
-                {{ errors.underground_waterproof_level }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="prefabrication-rate">装配率（%）</label>
-              <label
-                class="input flex w-full items-center gap-2"
-                :class="{ 'input-error': errors.prefabrication_rate }"
-              >
-                <input
-                  id="prefabrication-rate"
-                  :value="prefabricationRate ?? ''"
-                  v-bind="prefabricationRateAttrs"
-                  :disabled="isUpdatingProject"
-                  class="w-full bg-transparent outline-none"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  placeholder="30"
-                  @input="
-                    (e) =>
-                      (prefabricationRate = parseNullableNumber(
-                        (e.target as HTMLInputElement).value,
-                      ))
-                  "
-                />
-                <span class="shrink-0 text-sm text-fg-muted">%</span>
-              </label>
-              <span v-if="errors.prefabrication_rate" class="text-xs text-error">
-                {{ errors.prefabrication_rate }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="design-service-life">设计使用年限（年）</label>
-              <label
-                class="input flex w-full items-center gap-2"
-                :class="{ 'input-error': errors.design_service_life }"
-              >
-                <input
-                  id="design-service-life"
-                  :value="designServiceLife ?? ''"
-                  v-bind="designServiceLifeAttrs"
-                  :disabled="isUpdatingProject"
-                  class="w-full bg-transparent outline-none"
-                  type="number"
-                  min="0"
-                  step="1"
-                  placeholder="50"
-                  @input="
-                    (e) =>
-                      (designServiceLife = parseNullableNumber(
-                        (e.target as HTMLInputElement).value,
-                      ))
-                  "
-                />
-                <span class="shrink-0 text-sm text-fg-muted">年</span>
-              </label>
-              <span v-if="errors.design_service_life" class="text-xs text-error">
-                {{ errors.design_service_life }}
-              </span>
-            </div>
-          </div>
-        </section>
-
         <!-- 临时用房 -->
         <section class="panel p-0" aria-labelledby="housing-title">
           <div class="card-head">
@@ -1331,47 +823,6 @@ onBeforeRouteLeave(async () => {
             </div>
           </div>
         </section>
-
-        <!-- 水电资源 -->
-        <section class="panel p-0" aria-labelledby="utility-title">
-          <div class="card-head">
-            <h2 id="utility-title" class="section-title m-0">水电资源</h2>
-          </div>
-          <div class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div class="fieldset">
-              <label class="fieldset-label" for="water-resource">水资源</label>
-              <SearchableSelect
-                id="water-resource"
-                v-model:selected-value="waterResourceId"
-                v-model:search="utilitySearchKeyword"
-                v-bind="waterResourceIdAttrs"
-                :options="utilityResourceOptions"
-                placeholder="选择水资源"
-                :disabled="isUpdatingProject"
-              />
-              <span v-if="errors.water_resource_id" class="text-xs text-error">
-                {{ errors.water_resource_id }}
-              </span>
-            </div>
-
-            <div class="fieldset">
-              <label class="fieldset-label" for="electricity-resource">电力资源</label>
-              <SearchableSelect
-                id="electricity-resource"
-                v-model:selected-value="electricityResourceId"
-                v-model:search="utilitySearchKeyword"
-                v-bind="electricityResourceIdAttrs"
-                :options="utilityResourceOptions"
-                placeholder="选择电力资源"
-                :disabled="isUpdatingProject"
-              />
-              <span v-if="errors.electricity_resource_id" class="text-xs text-error">
-                {{ errors.electricity_resource_id }}
-              </span>
-            </div>
-          </div>
-        </section>
-
 
         <!-- 碳排放指标 -->
         <section class="panel p-0" aria-labelledby="carbon-title">
@@ -1613,6 +1064,8 @@ onBeforeRouteLeave(async () => {
           </div>
         </section>
 
+        </div>
+
         <!-- 保存错误保留在表单附近，方便定位问题 -->
         <div v-if="updateError" class="alert alert-error" role="alert">
           <span class="material-symbols-outlined" aria-hidden="true">error</span>
@@ -1624,18 +1077,16 @@ onBeforeRouteLeave(async () => {
         最后更新：{{ formatDateTime(project.updated_at) }}
       </p>
 
-      <!-- 基础数据：资源列表（复用资源管理页，逻辑零改动） -->
-      <ResourcesView v-if="activeTab === 'basedata'" />
     </div>
   </template>
 </template>
 
 <style scoped>
-/* 取消/保存悬浮操作条：固定在视口右上角（顶栏 58px 之下，与主内容右边距 22px 对齐），
-   不随主内容滚动，带面板底色与阴影保证可读性 */
+/* 取消/保存悬浮操作条：固定在视口右下角，不随主内容滚动，
+   带面板底色与阴影保证可读性 */
 .actions-float {
   position: fixed;
-  top: 58px;
+  bottom: 22px;
   right: 22px;
   z-index: 40;
   display: flex;

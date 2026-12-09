@@ -29,10 +29,10 @@ import type { ConstraintDraft, ReuseDraft } from '@/types/resource'
 
 definePage({
   meta: {
-    title: '资源管理',
-    icon: 'inventory_2',
-    // 设计稿将资源管理并入「项目信息 → 基础数据」页签，侧边栏不再单列
-    showInNav: false,
+    title: '基础数据',
+    icon: 'database',
+    // 基础数据（资源清单）从「项目信息」页签摘出，作为独立二级菜单
+    showInNav: true,
     parentName: '/project/[projectId]/settings',
     navOrder: 3,
   },

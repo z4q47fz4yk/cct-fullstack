@@ -11,6 +11,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from src.routers import (
     ai,
     auth,
+    block,
+    building,
     chart,
     daily_report,
     diagnostics,
@@ -83,6 +85,8 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(health.router)
 app.include_router(project.router)
+app.include_router(block.router)
+app.include_router(building.router)
 app.include_router(task.router)
 app.include_router(resource.router)
 app.include_router(resource_public.router)

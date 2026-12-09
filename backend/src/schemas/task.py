@@ -77,6 +77,8 @@ class TaskCreate(TaskBase):
     predecessor_ids: list[int] | None = Field(
         default=None, description="前置任务ID列表"
     )
+    block_id: int | None = Field(default=None, description="关联区块ID（可选）")
+    building_id: int | None = Field(default=None, description="关联楼栋ID（可选）")
 
     @field_validator("code")
     @classmethod
@@ -110,6 +112,12 @@ class TaskUpdate(CamelCaseRespMixin):
 
     # DB nullable 字段：可显式传 null 表示清空
     description: TaskBaseFields.Description | None = Field(default=None)
+    block_id: int | None = Field(
+        default=None, description="关联区块ID（null 解除关联）"
+    )
+    building_id: int | None = Field(
+        default=None, description="关联楼栋ID（null 解除关联）"
+    )
 
     @field_validator("code")
     @classmethod
@@ -150,6 +158,8 @@ class TaskResp(TaskBase, TimeStampRespMixin):
     code: str = Field(description="任务编码，如 TC-001")
     description: str = Field(description="任务详细描述")
     completed: float = Field(description="完成度 0-1")
+    block_id: int | None = Field(description="关联区块ID（未关联为 null）")
+    building_id: int | None = Field(description="关联楼栋ID（未关联为 null）")
 
     predecessors: list[TaskDependencyInfo] = Field(description="前置任务依赖列表")
 

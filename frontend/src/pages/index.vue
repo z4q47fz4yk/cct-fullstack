@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BasicLayout from '@/components/layout/BasicLayout.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import PageHead from '@/components/common/PageHead.vue'
 import SegmentControl from '@/components/common/SegmentControl.vue'
+import PaginationBar from '@/components/common/PaginationBar.vue'
 import { useProjectApi } from '@/composables/useProjectApi'
 import type { ProjectResp } from '@/client/types.gen'
 
@@ -29,6 +30,18 @@ const newProjectDescription = ref('')
 
 // 视图切换：卡片 / 列表（设计稿 tabbar）
 const viewMode = ref<'card' | 'list'>('card')
+
+// 项目列表分页（客户端）
+const currentPage = ref(1)
+const pageSize = ref(10)
+const pagedProjects = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return projects.value.slice(start, start + pageSize.value)
+})
+watch([() => projects.value.length, pageSize], () => {
+  const pages = Math.max(1, Math.ceil(projects.value.length / pageSize.value))
+  if (currentPage.value > pages) currentPage.value = pages
+})
 
 // 设计稿交互：点击项目卡片 / 进入按钮 → 项目信息页
 function enterProject(project: ProjectResp) {
@@ -123,7 +136,7 @@ function statusBadge(status?: string) {
         <!-- 卡片视图（设计稿：指标行 + 虚线创建卡） -->
         <div v-if="viewMode === 'card'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div
-            v-for="project in projects"
+            v-for="project in pagedProjects"
             :key="project.id"
             class="panel panel-hover p-4 cursor-pointer"
             @click="enterProject(project)"
@@ -180,7 +193,7 @@ function statusBadge(status?: string) {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="project in projects" :key="project.id" class="cursor-pointer" @click="enterProject(project)">
+                <tr v-for="project in pagedProjects" :key="project.id" class="cursor-pointer" @click="enterProject(project)">
                   <td class="font-medium text-primary">{{ project.name }}</td>
                   <td class="max-w-64 truncate text-fg-muted">{{ project.description || '—' }}</td>
                   <td class="table-num">{{ project.building_area?.toLocaleString('zh-CN') ?? '—' }}</td>
@@ -203,6 +216,15 @@ function statusBadge(status?: string) {
               </tbody>
             </table>
           </div>
+        </div>
+
+        <!-- 分页（卡片 / 列表视图共用） -->
+        <div class="panel mt-4">
+          <PaginationBar
+            v-model:current="currentPage"
+            v-model:page-size="pageSize"
+            :total="projects.length"
+          />
         </div>
       </template>
     </div>

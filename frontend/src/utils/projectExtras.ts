@@ -8,6 +8,7 @@
 
 export interface ProjectExtras {
   building_type: string | null
+  building_category: string | null
   carbon_emission_limit_production: number | null
   carbon_emission_limit_transport: number | null
   carbon_emission_limit_construction: number | null
@@ -17,6 +18,7 @@ export interface ProjectExtras {
 
 export const PROJECT_EXTRAS_DEFAULT: ProjectExtras = {
   building_type: null,
+  building_category: null,
   carbon_emission_limit_production: null,
   carbon_emission_limit_transport: null,
   carbon_emission_limit_construction: null,

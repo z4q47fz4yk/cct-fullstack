@@ -12,12 +12,13 @@
  * 分块键：手动 batch 用 manualBatchId (number)，日报 batch 用 batchId (string)，
  * 与 usageDate 拼接成复合 chunkKey；同一批次含多天记录时会显示为多行。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ResourceUsageWithTagsResp, TagResp } from '@/client/types.gen'
 import { getUsageBatchId, getUsageChunkKey } from '@/composables/useResourceUsageApi'
 import { useConfirm } from '@/composables/useConfirm'
 import { getSliceColor } from '@/utils/themeColors'
 import TableEmptyState from '@/components/common/TableEmptyState.vue'
+import PaginationBar from '@/components/common/PaginationBar.vue'
 
 const { usages, loading = false } = defineProps<{
   usages: ResourceUsageWithTagsResp[]
@@ -113,6 +114,18 @@ const groups = computed<BatchGroup[]>(() => {
   return result
 })
 
+// ─── 分页（客户端） ───────────────────────────────────────
+const currentPage = ref(1)
+const pageSize = ref(10)
+const pagedGroups = computed<BatchGroup[]>(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return groups.value.slice(start, start + pageSize.value)
+})
+watch([() => groups.value.length, pageSize], () => {
+  const pages = Math.max(1, Math.ceil(groups.value.length / pageSize.value))
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
 function formatDate(iso: string) {
   return iso.slice(0, 10)
 }
@@ -172,7 +185,7 @@ const tableHeaders = [
         <tbody>
           <template v-if="groups.length > 0">
             <tr
-              v-for="g in groups"
+              v-for="g in pagedGroups"
               :key="g.chunkKey"
               class="hover:bg-base-content/5 transition-colors"
             >
@@ -273,6 +286,9 @@ const tableHeaders = [
           />
         </tbody>
       </table>
+    </div>
+    <div v-if="groups.length > 0" class="border-t border-base-content/5">
+      <PaginationBar v-model:current="currentPage" v-model:page-size="pageSize" :total="groups.length" />
     </div>
   </div>
 </template>

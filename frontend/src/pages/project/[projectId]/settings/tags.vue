@@ -92,6 +92,21 @@ const createdDate = computed(() => tagDetail.value?.createdAt?.slice(0, 10) ?? '
 // ─── 搜索 ──────────────────────────────────────────────────
 const searchQuery = ref('')
 
+// 标签列表分页（客户端）；搜索 / 分组切换回到第一页
+const tagPage = ref(1)
+const tagPageSize = ref(10)
+const pagedTags = computed<TagResp[]>(() => {
+  const start = (tagPage.value - 1) * tagPageSize.value
+  return visibleTags.value.slice(start, start + tagPageSize.value)
+})
+watch([visibleTags, tagPageSize], () => {
+  const pages = Math.max(1, Math.ceil(visibleTags.value.length / tagPageSize.value))
+  if (tagPage.value > pages) tagPage.value = pages
+})
+watch([searchQuery, selectedGroup], () => {
+  tagPage.value = 1
+})
+
 // ─── 表单弹窗 ──────────────────────────────────────────────
 const showForm = ref(false)
 const editingTag = ref<TagResp | null>(null)
@@ -270,9 +285,9 @@ const groupCount = (g: TagGroupResp): number => g.count
                 </tr>
               </thead>
               <tbody>
-                <template v-if="!isLoading && visibleTags.length > 0">
+                <template v-if="!isLoading && pagedTags.length > 0">
                   <tr
-                    v-for="tag in visibleTags"
+                    v-for="tag in pagedTags"
                     :key="tag.id"
                     class="cursor-pointer"
                     :class="
@@ -332,6 +347,13 @@ const groupCount = (g: TagGroupResp): number => g.count
                 </tr>
               </tbody>
             </table>
+          </div>
+          <div v-if="visibleTags.length > 0" class="border-t border-base-content/5">
+            <PaginationBar
+              v-model:current="tagPage"
+              v-model:page-size="tagPageSize"
+              :total="visibleTags.length"
+            />
           </div>
         </section>
 

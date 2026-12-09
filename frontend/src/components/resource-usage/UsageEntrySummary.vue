@@ -12,7 +12,9 @@
  *
  * 日报 store（stores/report.ts）由本组件直接读取；已保存记录由父组件传入。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
+import { onClickOutside } from '@vueuse/core'
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -30,6 +32,7 @@ import {
 } from '@/client/@pinia/colada.gen'
 import type { ResourceUsageWithTagsResp, UsageType } from '@/client/types.gen'
 import type { ResourceCategory } from '@/types/resource'
+import { categoryConfigMap } from '@/types/resource'
 import { fmtNumber } from '@/utils/format'
 import {
   isMonitorMaterialTemplate,
@@ -38,6 +41,7 @@ import {
 } from '@/utils/monitorMaterialImport'
 import {
   usageStageOf,
+  usageSubCategoryOf,
   USAGE_STAGE_LABEL,
   USAGE_STAGE_BADGE_CLS,
   type UsageStage,
@@ -63,7 +67,11 @@ interface TableRow {
   id?: number
   taskId: number
   resourceName: string
-  /** 阶段（建材生产 / 建材运输 / 施工建造） */
+  /** 资源类别（人工 / 机械 / 运输 / 材料 / 其他；资源未匹配时为空） */
+  category?: ResourceCategory
+  /** 阶段细分「类别」（建材 / 用电 / 光伏 等；无规则命中时为空，回退资源类别） */
+  subCategory?: string | null
+  /** 阶段（建材生产 / 建材运输 / 施工建造 / 减碳措施） */
   stage: UsageStage
   unit?: string
   quantity: number
@@ -242,16 +250,41 @@ async function saveImportedRows(rows: ImportedUsageRow[]) {
   }
 }
 
-// ─── 导入（设计稿：点击直接选取 Excel，解析后立即保存） ──────
+// ─── 导入（下拉选：Excel 模板导入 / AI 解析） ─────────────
 
+const router = useRouter()
 const importFileInput = ref<HTMLInputElement | null>(null)
 const importing = ref(false)
 const { mutateAsync: parseDailyReport } = useMutation(parseDailyReportMutation())
 
 const TEMPLATE_URL = `/templates/${encodeURIComponent('碳排放施工监测材料模板.xlsx')}`
 
+// 导入方式下拉（点外部 / Esc 收起）
+const importMenuOpen = ref(false)
+const importMenuEl = ref<HTMLElement | null>(null)
+onClickOutside(importMenuEl, () => (importMenuOpen.value = false))
+
+function onImportMenuKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') importMenuOpen.value = false
+}
+watch(importMenuOpen, (isOpen) => {
+  if (isOpen) window.addEventListener('keydown', onImportMenuKeydown)
+  else window.removeEventListener('keydown', onImportMenuKeydown)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onImportMenuKeydown))
+
+/** 方式一：Excel 模板导入（前端解析模板后立即保存） */
 function openImportPicker() {
+  importMenuOpen.value = false
   importFileInput.value?.click()
+}
+
+/** 方式二：AI 解析（跳转日报 AI 解析向导：上传文件 → AI 生成/选择解析配置 → 解析入库） */
+function gotoAiParse() {
+  importMenuOpen.value = false
+  const id = currentProjectId.value
+  if (id == null) return
+  router.push(`/project/${id}/daily-report/import`)
 }
 
 async function handleImportFileChange(event: Event) {
@@ -415,6 +448,12 @@ const tableRows = computed<TableRow[]>(() => {
         source: 'daily',
         taskId,
         resourceName,
+        category: res?.category,
+        subCategory: usageSubCategoryOf(
+          usageStageOf(resourceName, res?.category),
+          resourceName,
+          res?.category,
+        ),
         stage: usageStageOf(resourceName, res?.category),
         unit: res?.unit,
         quantity,
@@ -432,6 +471,12 @@ const tableRows = computed<TableRow[]>(() => {
       id: u.id,
       taskId: u.taskId,
       resourceName: res?.name ?? `资源 #${u.resourceId}`,
+      category: res?.category,
+      subCategory: usageSubCategoryOf(
+        usageStageOf(res?.name ?? '', res?.category),
+        res?.name ?? '',
+        res?.category,
+      ),
       stage: usageStageOf(res?.name ?? '', res?.category),
       unit: res?.unit,
       quantity: u.quantity,
@@ -444,20 +489,47 @@ const tableRows = computed<TableRow[]>(() => {
   return rows
 })
 
-/** 阶段筛选（当前数据无阶段字段：仅「全部」有数据，其余显示空态） */
+/** 阶段 tab 切换：全部 / 建材生产 / 建材运输 / 施工建造 / 减碳措施（第一个为「全部」） */
 const STAGE_OPTIONS = [
   { value: 'all', label: '全部' },
   { value: 'production', label: '建材生产' },
   { value: 'transport', label: '建材运输' },
   { value: 'construction', label: '施工建造' },
+  { value: 'reduction', label: '减碳措施' },
 ] as const
 const stageFilter = ref<(typeof STAGE_OPTIONS)[number]['value']>('all')
-/** 工序（左侧侧栏）+ 阶段筛选：对列表同时生效 */
-const filteredRows = computed(() => {
+/** 工序（左侧侧栏）+ 阶段 tab 筛选后的行（类别下拉框的选项来源） */
+const stageRows = computed(() => {
   let rows = tableRows.value
   if (selectedTaskId != null) rows = rows.filter((r) => r.taskId === selectedTaskId)
   if (stageFilter.value !== 'all') rows = rows.filter((r) => r.stage === stageFilter.value)
   return rows
+})
+
+/** 行的「类别」显示值：阶段细分（建材 / 用电 / 光伏 等）优先，回退资源类别 */
+function categoryLabelOf(row: TableRow): string {
+  return row.subCategory ?? (row.category ? categoryConfigMap[row.category].label : '')
+}
+
+/** 类别下拉框：仅列出当前 tab 页下实际存在的类别（细分口径） */
+const categoryFilter = ref<string>('all')
+const categoryOptions = computed<string[]>(() => {
+  const set = new Set<string>()
+  for (const r of stageRows.value) {
+    const label = categoryLabelOf(r)
+    if (label) set.add(label)
+  }
+  return Array.from(set)
+})
+// 切换 tab / 工序导致类别选项变化时，自动复位为「全部类别」
+watch([stageFilter, () => selectedTaskId], () => {
+  categoryFilter.value = 'all'
+})
+
+/** 最终行 = 工序 + 阶段 tab + 类别筛选 */
+const filteredRows = computed(() => {
+  if (categoryFilter.value === 'all') return stageRows.value
+  return stageRows.value.filter((r) => categoryLabelOf(r) === categoryFilter.value)
 })
 
 // ─── 勾选与批量删除（仅已保存记录可勾选） ──────────────────────
@@ -705,7 +777,17 @@ function rowEmission(row: TableRow): string {
       </button>
     </div>
 
-    <!-- 工具行（设计稿：模板下载/导入/新增/批量删除 与 阶段筛选同一行、居左、等高） -->
+    <!-- 阶段 tab（全部 / 建材生产 / 建材运输 / 施工建造 / 减碳措施） -->
+    <div class="px-4 pt-3 border-b border-base-content/5">
+      <SegmentControl
+        v-model="stageFilter"
+        :options="[...STAGE_OPTIONS]"
+        size="md"
+        aria-label="阶段切换"
+      />
+    </div>
+
+    <!-- 工具行（设计稿：模板下载/导入/新增/批量删除 居左、等高；日期居右） -->
     <div
       class="filter-row flex flex-wrap items-center gap-2.5 px-4 py-3 border-b border-base-content/5"
     >
@@ -718,17 +800,61 @@ function rowEmission(row: TableRow): string {
         <span class="material-symbols-outlined icon-sm">download</span>
         模板下载
       </a>
-      <button
-        type="button"
-        class="btn btn-outline gap-1"
-        :disabled="importing"
-        title="选择 Excel 文件导入：支持碳排放施工监测材料模板 / 施工日报"
-        @click="openImportPicker"
-      >
-        <span v-if="importing" class="loading loading-spinner loading-xs" />
-        <span v-else class="material-symbols-outlined icon-sm">upload_file</span>
-        {{ importing ? '导入中' : '导入' }}
-      </button>
+      <!-- 导入（下拉选：Excel 模板导入 / AI 解析） -->
+      <div ref="importMenuEl" class="relative">
+        <button
+          type="button"
+          class="btn btn-outline gap-1"
+          :disabled="importing"
+          :aria-expanded="importMenuOpen"
+          aria-haspopup="menu"
+          title="选择导入方式：Excel 模板导入 / AI 解析"
+          @click="importMenuOpen = !importMenuOpen"
+        >
+          <span v-if="importing" class="loading loading-spinner loading-xs" />
+          <span v-else class="material-symbols-outlined icon-sm">upload_file</span>
+          {{ importing ? '导入中' : '导入' }}
+          <span class="material-symbols-outlined icon-sm">arrow_drop_down</span>
+        </button>
+
+        <!-- 弹层（importMenuEl 内 relative 定位；点外部 / Esc 收起） -->
+        <div
+          v-show="importMenuOpen"
+          class="absolute left-0 top-[calc(100%+0.25rem)] z-[60] w-60 rounded-box bg-base-200 border border-base-content/10 shadow-xl overflow-hidden"
+          role="menu"
+          aria-label="选择导入方式"
+        >
+          <button
+            type="button"
+            class="w-full flex items-start gap-2.5 px-3 py-2.5 text-left hover:bg-base-300/50 transition-colors"
+            role="menuitem"
+            @click="openImportPicker"
+          >
+            <span class="material-symbols-outlined icon-sm text-primary mt-0.5">table_view</span>
+            <span>
+              <span class="block text-sm font-medium text-base-content">Excel 模板导入</span>
+              <span class="block text-xs text-fg-subtle mt-0.5">
+                按碳排放施工监测材料模板填写后上传，前端直接解析保存
+              </span>
+            </span>
+          </button>
+          <div class="h-px bg-base-content/10" aria-hidden="true" />
+          <button
+            type="button"
+            class="w-full flex items-start gap-2.5 px-3 py-2.5 text-left hover:bg-base-300/50 transition-colors"
+            role="menuitem"
+            @click="gotoAiParse"
+          >
+            <span class="material-symbols-outlined icon-sm text-primary mt-0.5">auto_awesome</span>
+            <span>
+              <span class="block text-sm font-medium text-base-content">AI 解析</span>
+              <span class="block text-xs text-fg-subtle mt-0.5">
+                上传施工日报，AI 生成解析配置并解析入库（格式不限）
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
       <input
         ref="importFileInput"
         type="file"
@@ -750,12 +876,14 @@ function rowEmission(row: TableRow): string {
         批量删除
       </button>
       <span class="w-px h-6 bg-base-content/10 mx-1" aria-hidden="true" />
-      <SegmentControl
-        v-model="stageFilter"
-        :options="[...STAGE_OPTIONS]"
-        size="sm"
-        aria-label="阶段筛选"
-      />
+      <!-- 类别下拉框：选项 = 当前 tab 页下实际存在的类别 -->
+      <label class="flex items-center gap-2">
+        <span class="text-xs text-fg-muted shrink-0">类别</span>
+        <select v-model="categoryFilter" class="select select-sm w-36" aria-label="类别筛选">
+          <option value="all">全部类别</option>
+          <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
+        </select>
+      </label>
       <label class="input flex items-center gap-2 w-40 ml-auto">
         <span class="text-xs text-fg-muted shrink-0">日期</span>
         <input
@@ -787,6 +915,7 @@ function rowEmission(row: TableRow): string {
             <th>阶段</th>
             <th>工序</th>
             <th>资源名称</th>
+            <th>类别</th>
             <th class="table-num">用量</th>
             <th>单位</th>
             <th class="table-num">单价（元）</th>
@@ -819,6 +948,7 @@ function rowEmission(row: TableRow): string {
             </td>
             <td class="whitespace-nowrap">{{ taskDisplay(row.taskId) }}</td>
             <td class="font-medium whitespace-nowrap">{{ row.resourceName }}</td>
+            <td class="text-fg-muted whitespace-nowrap">{{ categoryLabelOf(row) }}</td>
             <td class="table-num">{{ fmtNumber(row.quantity, 2) }}</td>
             <td>{{ row.unit ?? '—' }}</td>
             <td class="table-num">{{ fmtMoney(row.unitPrice) }}</td>

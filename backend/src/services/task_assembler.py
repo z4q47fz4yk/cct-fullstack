@@ -39,6 +39,8 @@ class TaskAssembler:
             "description": task.description or "",
             "duration": task.duration,
             "completed": task.completed,
+            "blockId": task.block_id,
+            "buildingId": task.building_id,
             "createdAt": task.created_at,
             "updatedAt": task.updated_at,
             "isCritical": is_critical,

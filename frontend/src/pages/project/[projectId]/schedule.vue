@@ -12,6 +12,7 @@ import ManagePredecessorsModal from '@/components/schedule/ManagePredecessorsMod
 import TaskForm from '@/components/schedule/TaskForm.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import { useScheduleApi } from '@/composables/useScheduleApi'
+import { useStructureApi } from '@/composables/useStructureApi'
 import { useProjectContext } from '@/composables/useProjectContext'
 import { useConfirm } from '@/composables/useConfirm'
 import { sortTasksForGantt, calculateStartDay } from '@/utils/schedule'
@@ -74,9 +75,18 @@ const {
   refreshTasks,
   refreshStats,
   useAvailablePredecessors,
-} = useScheduleApi()
+} = useScheduleApi({ searchQuery })
 
 const { currentProjectId } = useProjectContext()
+
+// 列表收缩 / 每页条数变化时，防止停留在超出范围的页码
+watch([() => tasks.value.length, pageSize], () => {
+  const pages = Math.max(1, Math.ceil(tasks.value.length / pageSize.value))
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
+// 区块 / 楼栋（任务列表"关联"列名称解析）
+const { blocks, buildings } = useStructureApi()
 
 // 服务端 ScheduleStats 不含关键路径数量，需从任务列表客户端计算
 const criticalPathCount = computed(() => {
@@ -143,16 +153,9 @@ function formatGanttTooltip(item: GanttChartItem<TaskGanttMeta>): string {
 
 // ──── 分页 ────────────────────────────────────────────────
 
-// 任务名称搜索：一次拉全量后本地过滤（trim、大小写不敏感），与资源管理搜索口径一致
-const filteredTasks = computed(() => {
-  const kw = searchQuery.value.trim().toLowerCase()
-  if (!kw) return tasks.value
-  return tasks.value.filter((t: TaskWithTagsResp) => (t.name ?? '').toLowerCase().includes(kw))
-})
-
 const paginatedTasks = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value
-  return filteredTasks.value.slice(start, start + pageSize.value)
+  return tasks.value.slice(start, start + pageSize.value)
 })
 
 // ──── 模态框状态 ──────────────────────────────────────────
@@ -382,7 +385,7 @@ const closeManagePredecessorModal = () => {
         <div class="card-head">
           <h2 id="schedule-list-title" class="card-title">
             任务列表
-            <span class="badge badge-sm">{{ filteredTasks.length }} 个任务</span>
+            <span class="badge badge-sm">{{ tasks.length }} 个任务</span>
           </h2>
           <div>
             <label class="input flex items-center gap-2 w-64">
@@ -390,7 +393,7 @@ const closeManagePredecessorModal = () => {
                 >search</span
               >
               <input
-                v-model="searchQuery"
+                v-model.lazy="searchQuery"
                 type="text"
                 class="grow"
                 placeholder="搜索任务名称..."
@@ -418,17 +421,18 @@ const closeManagePredecessorModal = () => {
           <TaskTable
             :tasks="paginatedTasks"
             :deleting-id="deletingTaskId"
-            :search-keyword="searchQuery.trim()"
+            :blocks
+            :buildings
             @edit="handleEditTask"
             @delete="handleDeleteTask"
             @add-predecessor="handleAddPredecessor"
             @manage-predecessors="handleManagePredecessors"
           />
-          <div v-if="pageSize > 10" class="border-t border-base-content/10">
+          <div v-if="tasks.length > 0" class="border-t border-base-content/10">
             <PaginationBar
               v-model:current="currentPage"
               v-model:page-size="pageSize"
-              :total="filteredTasks.length"
+              :total="tasks.length"
             />
           </div>
         </template>

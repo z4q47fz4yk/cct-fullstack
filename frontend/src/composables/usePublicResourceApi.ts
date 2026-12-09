@@ -33,9 +33,7 @@ export function usePublicResources(options: UsePublicResourcesOptions) {
     listPublicResourcesQuery({
       query: {
         category: options.category.value,
-        // 与 useResourceApi 的 listResources 口径一致：空关键字传 undefined（不过滤），
-        // 否则后端按名称 LIKE 过滤
-        name: options.searchQuery.value?.trim() || undefined,
+        name: options.searchQuery.value?.trim() || null,
         page: options.page.value,
         per_page: options.pageSize.value,
       },

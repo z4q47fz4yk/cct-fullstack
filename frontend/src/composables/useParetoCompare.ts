@@ -65,6 +65,8 @@ export function snapshotTasksToTaskResp(snapshot: RunTaskSnapshotResp): TaskWith
     description: '',
     completed: 0,
     isCritical: false,
+    blockId: null,
+    buildingId: null,
     createdAt: '',
     updatedAt: '',
     predecessors: snapshot.dependencies

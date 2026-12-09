@@ -3,12 +3,13 @@
  * ResourceUsageEntryForm - 单条资源使用量录入/编辑模态框（设计稿 modal-entry-row）
  *
  * 字段与顺序对齐设计稿：使用日期 / 工序 / 资源名称 / 用量 / 单位 /
- * 单价（元）/ 成本（元）/ 碳排放因子 / 碳排放量(tCO₂)。
+ * 单价（元）/ 碳排放因子 / 因子单位 / 成本（元）/ 碳排放量(tCO₂)。
  * 单位、单价、因子随资源自动带出；成本 = 用量 × 单价、
  * 碳排放量 = 用量 × 因子 / 1000 自动计算（只读灰底，设计稿同款）。
  *
- * 提交数据仍只含 task_id / resource_id / quantity（后端契约），
- * 日期沿用顶部表格的统一使用日期。
+ * 新增模式下使用日期可编辑（默认为顶部表格统一日期）；编辑模式
+ * 后端不支持修改日期，保持只读。
+ * 提交数据仍只含 task_id / resource_id / quantity / usage_date（后端契约）。
  */
 import { computed, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
@@ -70,6 +71,7 @@ const { handleSubmit, errors, setValues, meta, resetForm, defineField } = useFor
 const [taskId, taskIdAttrs] = defineField('task_id')
 const [resourceId, resourceIdAttrs] = defineField('resource_id')
 const [quantity, quantityAttrs] = defineField('quantity')
+const [usageDateField, usageDateFieldAttrs] = defineField('usage_date')
 
 // 数据源
 const { tasks } = useScheduleApi()
@@ -148,9 +150,12 @@ watch(
   { immediate: true },
 )
 
-// 监听 modal 打开
+// 监听 modal 打开：打开时把使用日期初始化为当前表格日期（编辑模式回填已有日期）
 watch(showModal, (open) => {
-  if (!open) {
+  if (open) {
+    const v = initialValue as ResourceUsageBatchItem | null
+    setValues({ usage_date: v?.usage_date ?? usageDate ?? todayIsoLocal() })
+  } else {
     resetForm()
     stage.value = 'all'
   }
@@ -161,7 +166,7 @@ const onSubmit = handleSubmit(() => {
     const data: ResourceUsageBatchItem = {
       task_id: lockedTaskId ?? (Number(taskId.value) || 0),
       resource_id: Number(resourceId.value) || 0,
-      usage_date: usageDate || todayIsoLocal(),
+      usage_date: (usageDateField.value as string) || usageDate || todayIsoLocal(),
       quantity: Number(quantity.value) || 0,
     }
     emit('submit', data)
@@ -184,12 +189,18 @@ function closeModal() {
 <template>
   <BaseModal v-model:open="showModal" :title="title" @close="closeModal">
     <form class="form-grid" @submit.prevent="onSubmit">
-      <!-- 使用日期（设计稿字段，随顶部表格统一日期，只读） -->
+      <!-- 使用日期（新增模式可编辑；编辑模式后端不支持改日期，只读） -->
       <fieldset class="fieldset">
         <label class="fieldset-label">
           使用日期 <span class="text-error" aria-hidden="true">*</span>
         </label>
-        <input class="input w-full" type="date" :value="usageDate || todayIsoLocal()" disabled />
+        <input
+          v-model="usageDateField"
+          v-bind="usageDateFieldAttrs"
+          class="input w-full"
+          :disabled="isSubmitting || mode === 'update'"
+          type="date"
+        />
       </fieldset>
 
       <!-- 工序 -->
@@ -266,7 +277,7 @@ function closeModal() {
       <!-- 单位（自动带出，只读） -->
       <fieldset class="fieldset">
         <label class="fieldset-label">单位</label>
-        <input class="input w-full" :value="selectedResource?.unit || ''" disabled />
+        <input class="input w-full" :value="selectedResource?.unit || ''" readonly />
       </fieldset>
 
       <!-- 单价（元）（自动带出，只读） -->
@@ -275,14 +286,8 @@ function closeModal() {
         <input
           class="input w-full"
           :value="selectedResource ? fmtNumber(selectedResource.unitPrice, 2) : ''"
-          disabled
+          readonly
         />
-      </fieldset>
-
-      <!-- 成本（元）（自动计算，只读） -->
-      <fieldset class="fieldset">
-        <label class="fieldset-label">成本（元）</label>
-        <input class="input w-full" :value="computedCost" placeholder="用量 × 单价，自动计算" disabled />
       </fieldset>
 
       <!-- 碳排放因子（自动带出，只读） -->
@@ -291,14 +296,26 @@ function closeModal() {
         <input
           class="input w-full"
           :value="selectedResource ? selectedResource.carbonFactor.toFixed(4) : ''"
-          disabled
+          readonly
         />
+      </fieldset>
+
+      <!-- 因子单位（随资源单位自动带出：kg / 资源单位，只读） -->
+      <fieldset class="fieldset">
+        <label class="fieldset-label">因子单位</label>
+        <input class="input w-full" :value="selectedResource ? `kg/${selectedResource.unit}` : ''" readonly />
+      </fieldset>
+
+      <!-- 成本（元）（自动计算，只读） -->
+      <fieldset class="fieldset">
+        <label class="fieldset-label">成本（元）</label>
+        <input class="input w-full" :value="computedCost" placeholder="用量 × 单价，自动计算" readonly />
       </fieldset>
 
       <!-- 碳排放量(tCO₂)（自动计算，只读） -->
       <fieldset class="fieldset">
         <label class="fieldset-label">碳排放量(tCO₂)</label>
-        <input class="input w-full" :value="computedEmission" placeholder="自动计算" disabled />
+        <input class="input w-full" :value="computedEmission" placeholder="自动计算" readonly />
       </fieldset>
 
       <!-- 错误提示 -->

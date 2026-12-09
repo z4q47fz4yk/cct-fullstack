@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import type { TaskWithTagsResp } from '@/client/types.gen'
+import { computed } from 'vue'
+import type { TaskWithTagsResp, BlockResp, BuildingResp } from '@/client/types.gen'
 import { getSliceColor } from '@/utils/themeColors'
 import TableEmptyState from '@/components/common/TableEmptyState.vue'
 import TagInput from '@/components/tag/TagInput.vue'
 
-const {
-  tasks,
-  deletingId,
-  searchKeyword = '',
-} = defineProps<{
+const { tasks, deletingId, blocks = [], buildings = [] } = defineProps<{
   tasks: TaskWithTagsResp[]
   deletingId?: number | null
-  /** 当前任务名称搜索词（非空时用于区分「暂无任务」与「搜索无匹配」空态） */
-  searchKeyword?: string
+  blocks?: BlockResp[]
+  buildings?: BuildingResp[]
 }>()
 
 const emit = defineEmits<{
@@ -25,12 +22,23 @@ const emit = defineEmits<{
 const tableHeaders = [
   { key: 'code', label: '任务编码', width: 'w-24' },
   { key: 'name', label: '任务名称', width: 'w-48' },
+  { key: 'scope', label: '关联', width: 'w-28' },
   { key: 'tags', label: '标签', width: 'w-52' },
   { key: 'description', label: '任务说明', width: 'flex-1' },
   { key: 'duration', label: '工期(天)', width: 'w-20', num: true },
   { key: 'predecessors', label: '前置任务', width: 'w-44' },
   { key: 'actions', label: '操作', width: 'w-[132px]' },
 ]
+
+const blockNameById = computed(() => new Map(blocks.map((b) => [b.id, b.name])))
+const buildingNameById = computed(() => new Map(buildings.map((b) => [b.id, b.name])))
+
+/** 关联列文案：优先楼栋（更具体），其次区块，均无则为项目级 */
+function scopeLabel(task: TaskWithTagsResp): string {
+  if (task.buildingId != null) return buildingNameById.value.get(task.buildingId) ?? '—'
+  if (task.blockId != null) return blockNameById.value.get(task.blockId) ?? '—'
+  return ''
+}
 
 /** 前置任务列：每行最多展示的编码 chip 数 */
 const MAX_PREDECESSORS_VISIBLE = 2
@@ -89,6 +97,18 @@ function truncateDescription(desc: string, maxLength: number = 50): string {
               >
                 {{ task.name }}
               </div>
+            </td>
+
+            <!-- 关联（区块 / 楼栋） -->
+            <td>
+              <span
+                v-if="scopeLabel(task)"
+                class="badge badge-sm badge-outline text-nowrap"
+                :title="task.buildingId != null ? '关联楼栋' : '关联区块'"
+              >
+                {{ scopeLabel(task) }}
+              </span>
+              <span v-else class="text-sm text-neutral-content italic">项目级</span>
             </td>
 
             <!-- 标签 -->
@@ -192,17 +212,13 @@ function truncateDescription(desc: string, maxLength: number = 50): string {
           </tr>
         </template>
 
-        <!-- 空状态：区分「项目没有任务」与「搜索无匹配」两种场景 -->
+        <!-- 空状态 -->
         <TableEmptyState
           v-else
           :colspan="tableHeaders.length"
-          :title="searchKeyword ? '未找到匹配的任务' : '暂无任务'"
-          :description="
-            searchKeyword
-              ? `没有名称包含「${searchKeyword}」的任务，请调整搜索关键词`
-              : '点击添加按钮创建第一个任务'
-          "
-          :icon="searchKeyword ? 'search_off' : 'task_alt'"
+          title="暂无任务"
+          description="点击添加按钮创建第一个任务"
+          icon="task_alt"
         />
       </tbody>
     </table>
