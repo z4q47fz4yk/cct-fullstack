@@ -427,6 +427,684 @@
         }
       }
     },
+    "/projects/{project_id}/block": {
+      "get": {
+        "tags": [
+          "block"
+        ],
+        "summary": "Block List",
+        "description": "列出当前项目内的区块，支持分页、按名称查找",
+        "operationId": "list_blocks",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 10,
+              "title": "Per Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResp_BlockResp_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "block"
+        ],
+        "summary": "Create Block",
+        "operationId": "create_block",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResp"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "区块名称重复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__block__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/block/{id}": {
+      "get": {
+        "tags": [
+          "block"
+        ],
+        "summary": "Get Single Block",
+        "description": "获取当前项目内的区块（按项目范围过滤，跨项目与不存在同样返回 404）",
+        "operationId": "get_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__block__NotFoundResp"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "block"
+        ],
+        "summary": "Update Block",
+        "operationId": "update_block",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__block__NotFoundResp"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "区块名称重复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__block__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "block"
+        ],
+        "summary": "Delete Block",
+        "description": "删除区块（get_block 已按项目范围过滤）。\n\n关联的楼栋与工序通过 ON DELETE SET NULL 自动解除关联，不会被删除。",
+        "operationId": "delete_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/building": {
+      "get": {
+        "tags": [
+          "building"
+        ],
+        "summary": "Building List",
+        "description": "列出当前项目内的楼栋，支持分页、按名称查找、按所属区块筛选",
+        "operationId": "list_buildings",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "name": "block_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Block Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 10,
+              "title": "Per Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResp_BuildingResp_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "building"
+        ],
+        "summary": "Create Building",
+        "operationId": "create_building",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildingCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "所属区块不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__building__NotFoundResp"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "楼栋名称重复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__building__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/building/{id}": {
+      "get": {
+        "tags": [
+          "building"
+        ],
+        "summary": "Get Single Building",
+        "description": "获取当前项目内的楼栋（按项目范围过滤，跨项目与不存在同样返回 404）",
+        "operationId": "get_building",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__building__NotFoundResp"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "building"
+        ],
+        "summary": "Update Building",
+        "operationId": "update_building",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildingUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "楼栋或所属区块不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__building__NotFoundResp"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "楼栋名称重复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__building__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "building"
+        ],
+        "summary": "Delete Building",
+        "description": "删除楼栋（get_building 已按项目范围过滤）。\n\n关联的工序通过 ON DELETE SET NULL 自动解除关联，不会被删除。",
+        "operationId": "delete_building",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{project_id}/task/stats": {
       "get": {
         "tags": [
@@ -502,6 +1180,38 @@
                 }
               ],
               "title": "Name"
+            }
+          },
+          {
+            "name": "block_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Block Id"
+            }
+          },
+          {
+            "name": "building_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Building Id"
             }
           },
           {
@@ -1214,7 +1924,7 @@
           "resource"
         ],
         "summary": "Resource List",
-        "description": "列出资源条目，支持分页、按名称查找、按分类筛选、按资源约束/周转复用过滤、按标签 AND 过滤。\n\n过滤器：\n- ``constrained=true`` 仅返回项目内拥有日用量约束的资源；\n- ``reusable=true`` 仅返回项目内拥有周转复用配置的资源；\n- 二者互斥，同时为 true 返回 422；\n- ``tag_ids=1&tag_ids=2`` 仅返回同时命中所有指定标签的资源（AND 过滤）。命中口径与 ``include_tags`` 返回的 tags 一致：``resource_tag`` 直接挂载行，以及按资源类别派生的分类默认标签（如材料类资源命中「材料」默认标签）。\n\n结果选项：\n- ``include_tags=true`` 每个资源附带其直接挂载标签，并按资源类别并入对应的分类默认标签（如材料类资源恒带「材料」默认标签），与用量物化视图按名称合并 tags 口径一致；\n- ``include_constraint=true`` 附带 ``constraint`` 字段；无约束则为 null；\n- ``include_reuse_config=true`` 附带 ``reuse_config`` 字段；无配置则为 null。",
+        "description": "列出资源条目，支持分页、按名称查找、按分类筛选、按资源约束/周转复用过滤、按标签 AND 过滤。\n\n过滤器：\n- ``constrained=true`` 仅返回项目内拥有日用量约束的资源；\n- ``reusable=true`` 仅返回项目内拥有周转复用配置的资源；\n- 二者互斥，同时为 true 返回 422；\n- ``tag_ids=1&tag_ids=2`` 仅返回同时挂载所有指定标签的资源（AND 过滤，仅看 ``resource_tag`` 直接挂载行，不含默认分类标签）。\n\n结果选项：\n- ``include_tags=true`` 每个资源附带其直接挂载标签，并按资源类别并入对应的分类默认标签（如材料类资源恒带「材料」默认标签），与用量物化视图按名称合并 tags 口径一致；\n- ``include_constraint=true`` 附带 ``constraint`` 字段；无约束则为 null；\n- ``include_reuse_config=true`` 附带 ``reuse_config`` 字段；无配置则为 null。",
         "operationId": "list_resources",
         "parameters": [
           {
@@ -8204,6 +8914,464 @@
         ],
         "title": "AuthErrorResp"
       },
+      "BlockCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "区块名称"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "description": "区块详细描述"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "description": "分区编号，如 A区"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "manager": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "description": "分区负责人"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager"
+          },
+          "landArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "占地面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landarea"
+          },
+          "undergroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地下建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundbuildingarea"
+          },
+          "abovegroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地上建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundbuildingarea"
+          },
+          "plannedStartDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "description": "计划开始日期"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plannedstartdate"
+          },
+          "plannedCompletionDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "description": "计划完成日期"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plannedcompletiondate"
+          },
+          "abovegroundWorkload": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地上工程量（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundworkload"
+          },
+          "undergroundWorkload": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地下工程量（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundworkload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "BlockCreate",
+        "description": "创建区块请求 Schema"
+      },
+      "BlockResp": {
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat",
+            "description": "更新时间"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "区块ID"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "区块名称"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "区块详细描述"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "分区编号，如 A区"
+          },
+          "manager": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager",
+            "description": "分区负责人"
+          },
+          "landArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landarea",
+            "description": "占地面积（m²）"
+          },
+          "undergroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundbuildingarea",
+            "description": "地下建筑面积（m²）"
+          },
+          "abovegroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundbuildingarea",
+            "description": "地上建筑面积（m²）"
+          },
+          "plannedStartDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plannedstartdate",
+            "description": "计划开始日期"
+          },
+          "plannedCompletionDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plannedcompletiondate",
+            "description": "计划完成日期"
+          },
+          "abovegroundWorkload": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundworkload",
+            "description": "地上工程量（m²）"
+          },
+          "undergroundWorkload": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundworkload",
+            "description": "地下工程量（m²）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "createdAt",
+          "updatedAt",
+          "id",
+          "name",
+          "description",
+          "code",
+          "manager",
+          "landArea",
+          "undergroundBuildingArea",
+          "abovegroundBuildingArea",
+          "plannedStartDate",
+          "plannedCompletionDate",
+          "abovegroundWorkload",
+          "undergroundWorkload"
+        ],
+        "title": "BlockResp",
+        "description": "区块响应 Schema"
+      },
+      "BlockUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "区块名称"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "description": "区块详细描述"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "description": "分区编号，如 A区"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "manager": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "description": "分区负责人"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager"
+          },
+          "landArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "占地面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landarea"
+          },
+          "undergroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地下建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundbuildingarea"
+          },
+          "abovegroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地上建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundbuildingarea"
+          },
+          "plannedStartDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "description": "计划开始日期"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plannedstartdate"
+          },
+          "plannedCompletionDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "description": "计划完成日期"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plannedcompletiondate"
+          },
+          "abovegroundWorkload": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地上工程量（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundworkload"
+          },
+          "undergroundWorkload": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地下工程量（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundworkload"
+          }
+        },
+        "type": "object",
+        "title": "BlockUpdate",
+        "description": "更新区块请求 Schema。\n\nname 为 NOT NULL 数据库字段，使用 ``Annotated[T, Field(default=None)]`` 并\n通过 ``reject_explicit_none`` 拒绝显式 null；\n其余字段为 DB nullable，显式 null 表示清空。"
+      },
       "Body_extract_preview": {
         "properties": {
           "file": {
@@ -8280,6 +9448,1047 @@
           "config_json"
         ],
         "title": "Body_validate_config"
+      },
+      "BuildingCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "楼栋名称"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "description": "楼栋详细描述"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "所属区块ID（可选）"
+          },
+          "landArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "占地面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landarea"
+          },
+          "buildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingarea"
+          },
+          "undergroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地下建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundbuildingarea"
+          },
+          "abovegroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地上建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundbuildingarea"
+          },
+          "buildingType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "建筑类型"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingtype"
+          },
+          "buildingCategory": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "建筑分类（多层/高层/超高层）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingcategory"
+          },
+          "structureType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "description": "结构形式"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structuretype"
+          },
+          "structuralSafetyLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "结构安全等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structuralsafetylevel"
+          },
+          "foundationDesignLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "基础设计等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foundationdesignlevel"
+          },
+          "pileFoundationDesignLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "桩基设计等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pilefoundationdesignlevel"
+          },
+          "fireResistanceLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "建筑耐火等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fireresistancelevel"
+          },
+          "seismicFortificationIntensity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "抗震设防烈度"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seismicfortificationintensity"
+          },
+          "undergroundWaterproofLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "地下工程防水等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundwaterprooflevel"
+          },
+          "prefabricationRate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "description": "装配率（%）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefabricationrate"
+          },
+          "designServiceLife": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "设计使用年限（年）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Designservicelife"
+          },
+          "abovegroundFloors": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "地上层数"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundfloors"
+          },
+          "undergroundFloors": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "地下层数"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundfloors"
+          },
+          "buildingHeight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建筑高度（m）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingheight"
+          },
+          "constructionCarbonEmissionLimit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "施工阶段碳排放总量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Constructioncarbonemissionlimit"
+          },
+          "carbonEmissionLimitProduction": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建材生产阶段碳排放量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimitproduction"
+          },
+          "carbonEmissionLimitTransport": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建材运输阶段碳排放量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimittransport"
+          },
+          "carbonEmissionLimitConstruction": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建筑建造阶段碳排放量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimitconstruction"
+          },
+          "totalCostLimit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "施工阶段总成本指标（万元）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalcostlimit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "BuildingCreate",
+        "description": "创建楼栋请求 Schema（概况字段全部可选）"
+      },
+      "BuildingResp": {
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat",
+            "description": "更新时间"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "楼栋ID"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "楼栋名称"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "楼栋详细描述"
+          },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "所属区块ID（未关联为 null）"
+          },
+          "landArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landarea",
+            "description": "占地面积（m²）"
+          },
+          "buildingArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingarea",
+            "description": "建筑面积（m²）"
+          },
+          "undergroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundbuildingarea",
+            "description": "地下建筑面积（m²）"
+          },
+          "abovegroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundbuildingarea",
+            "description": "地上建筑面积（m²）"
+          },
+          "buildingType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingtype",
+            "description": "建筑类型"
+          },
+          "buildingCategory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingcategory",
+            "description": "建筑分类"
+          },
+          "structureType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structuretype",
+            "description": "结构形式"
+          },
+          "structuralSafetyLevel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structuralsafetylevel",
+            "description": "结构安全等级"
+          },
+          "foundationDesignLevel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foundationdesignlevel",
+            "description": "基础设计等级"
+          },
+          "pileFoundationDesignLevel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pilefoundationdesignlevel",
+            "description": "桩基设计等级"
+          },
+          "fireResistanceLevel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fireresistancelevel",
+            "description": "建筑耐火等级"
+          },
+          "seismicFortificationIntensity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seismicfortificationintensity",
+            "description": "抗震设防烈度"
+          },
+          "undergroundWaterproofLevel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundwaterprooflevel",
+            "description": "地下工程防水等级"
+          },
+          "prefabricationRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefabricationrate",
+            "description": "装配率（%）"
+          },
+          "designServiceLife": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Designservicelife",
+            "description": "设计使用年限（年）"
+          },
+          "abovegroundFloors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundfloors",
+            "description": "地上层数"
+          },
+          "undergroundFloors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundfloors",
+            "description": "地下层数"
+          },
+          "buildingHeight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingheight",
+            "description": "建筑高度（m）"
+          },
+          "constructionCarbonEmissionLimit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Constructioncarbonemissionlimit",
+            "description": "施工阶段碳排放总量指标（tCO₂e）"
+          },
+          "carbonEmissionLimitProduction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimitproduction",
+            "description": "建材生产阶段碳排放量指标（tCO₂e）"
+          },
+          "carbonEmissionLimitTransport": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimittransport",
+            "description": "建材运输阶段碳排放量指标（tCO₂e）"
+          },
+          "carbonEmissionLimitConstruction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimitconstruction",
+            "description": "建筑建造阶段碳排放量指标（tCO₂e）"
+          },
+          "totalCostLimit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalcostlimit",
+            "description": "施工阶段总成本指标（万元）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "createdAt",
+          "updatedAt",
+          "id",
+          "name",
+          "description",
+          "blockId",
+          "landArea",
+          "buildingArea",
+          "undergroundBuildingArea",
+          "abovegroundBuildingArea",
+          "buildingType",
+          "buildingCategory",
+          "structureType",
+          "structuralSafetyLevel",
+          "foundationDesignLevel",
+          "pileFoundationDesignLevel",
+          "fireResistanceLevel",
+          "seismicFortificationIntensity",
+          "undergroundWaterproofLevel",
+          "prefabricationRate",
+          "designServiceLife",
+          "abovegroundFloors",
+          "undergroundFloors",
+          "buildingHeight",
+          "constructionCarbonEmissionLimit",
+          "carbonEmissionLimitProduction",
+          "carbonEmissionLimitTransport",
+          "carbonEmissionLimitConstruction",
+          "totalCostLimit"
+        ],
+        "title": "BuildingResp",
+        "description": "楼栋响应 Schema"
+      },
+      "BuildingUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "楼栋名称"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "description": "楼栋详细描述"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "所属区块ID（可选）"
+          },
+          "landArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "占地面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landarea"
+          },
+          "buildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingarea"
+          },
+          "undergroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地下建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundbuildingarea"
+          },
+          "abovegroundBuildingArea": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "地上建筑面积（m²）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundbuildingarea"
+          },
+          "buildingType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "建筑类型"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingtype"
+          },
+          "buildingCategory": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "建筑分类（多层/高层/超高层）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingcategory"
+          },
+          "structureType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "description": "结构形式"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structuretype"
+          },
+          "structuralSafetyLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "结构安全等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structuralsafetylevel"
+          },
+          "foundationDesignLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "基础设计等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foundationdesignlevel"
+          },
+          "pileFoundationDesignLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "桩基设计等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pilefoundationdesignlevel"
+          },
+          "fireResistanceLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "建筑耐火等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fireresistancelevel"
+          },
+          "seismicFortificationIntensity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "抗震设防烈度"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seismicfortificationintensity"
+          },
+          "undergroundWaterproofLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "description": "地下工程防水等级"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundwaterprooflevel"
+          },
+          "prefabricationRate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "description": "装配率（%）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefabricationrate"
+          },
+          "designServiceLife": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "设计使用年限（年）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Designservicelife"
+          },
+          "abovegroundFloors": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "地上层数"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abovegroundfloors"
+          },
+          "undergroundFloors": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "地下层数"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undergroundfloors"
+          },
+          "buildingHeight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建筑高度（m）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingheight"
+          },
+          "constructionCarbonEmissionLimit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "施工阶段碳排放总量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Constructioncarbonemissionlimit"
+          },
+          "carbonEmissionLimitProduction": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建材生产阶段碳排放量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimitproduction"
+          },
+          "carbonEmissionLimitTransport": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建材运输阶段碳排放量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimittransport"
+          },
+          "carbonEmissionLimitConstruction": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "建筑建造阶段碳排放量指标（tCO₂e）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbonemissionlimitconstruction"
+          },
+          "totalCostLimit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "施工阶段总成本指标（万元）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalcostlimit"
+          }
+        },
+        "type": "object",
+        "title": "BuildingUpdate",
+        "description": "更新楼栋请求 Schema。\n\nname 为 NOT NULL 数据库字段，使用 ``Annotated[T, Field(default=None)]`` 并\n通过 ``reject_explicit_none`` 拒绝显式 null；\n其余字段为 DB nullable，显式 null 表示清空\n（block_id 传 null 即解除区块关联）。"
       },
       "CarbonStatsResp": {
         "properties": {
@@ -9185,6 +11394,48 @@
         ],
         "title": "HealthResp",
         "description": "健康检查响应体。\n\n- ``auth_enabled``：系统是否启用了登录功能（OIDC Provider 已配置）。\n  与 ``auth_required``（全局登录门槛）不同：即使未强制全站登录，\n  只要配了 Provider 即视为具备登录能力，前端可以展示登录入口。\n- ``ai_enabled``：是否启用 AI 对话（``PI_ENABLED``）。关闭时\n  ``/ai/chat`` 会返回 503，前端不应暴露 AI 相关入口。"
+      },
+      "ListResp_BlockResp_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BlockResp"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ListBlockResp"
+      },
+      "ListResp_BuildingResp_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BuildingResp"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ListBuildingResp"
       },
       "ListResp_ChartResp_": {
         "properties": {
@@ -12105,18 +14356,14 @@
           },
           "unitPrice": {
             "type": "number",
-            "maximum": 1000000000.0,
-            "minimum": 0.0,
             "title": "Unitprice",
-            "description": "单价（元）；非负，上限 1e9",
+            "description": "单价",
             "default": 0.0
           },
           "carbonFactor": {
             "type": "number",
-            "maximum": 1000000000.0,
-            "minimum": -1000000000.0,
             "title": "Carbonfactor",
-            "description": "碳排放因子（kg/单位）；可为负（如光伏抵消），绝对值上限 1e9",
+            "description": "碳排放因子",
             "default": 0.0
           }
         },
@@ -12309,13 +14556,13 @@
           "unitPrice": {
             "type": "number",
             "title": "Unitprice",
-            "description": "单价（元）；非负",
+            "description": "单价",
             "default": 0.0
           },
           "carbonFactor": {
             "type": "number",
             "title": "Carbonfactor",
-            "description": "碳排放因子（kg/单位）；可为负（如光伏抵消）",
+            "description": "碳排放因子",
             "default": 0.0
           }
         },
@@ -12543,12 +14790,12 @@
           "unitPrice": {
             "type": "number",
             "title": "Unitprice",
-            "description": "单价（元）；非负"
+            "description": "单价"
           },
           "carbonFactor": {
             "type": "number",
             "title": "Carbonfactor",
-            "description": "碳排放因子（kg/单位）；可为负（如光伏抵消）"
+            "description": "碳排放因子"
           }
         },
         "type": "object",
@@ -12608,12 +14855,12 @@
           "unitPrice": {
             "type": "number",
             "title": "Unitprice",
-            "description": "单价（元）；非负"
+            "description": "单价"
           },
           "carbonFactor": {
             "type": "number",
             "title": "Carbonfactor",
-            "description": "碳排放因子（kg/单位）；可为负（如光伏抵消）"
+            "description": "碳排放因子"
           }
         },
         "type": "object",
@@ -12832,17 +15079,13 @@
           },
           "unitPrice": {
             "type": "number",
-            "maximum": 1000000000.0,
-            "minimum": 0.0,
             "title": "Unitprice",
-            "description": "单价（元）；非负，上限 1e9"
+            "description": "单价"
           },
           "carbonFactor": {
             "type": "number",
-            "maximum": 1000000000.0,
-            "minimum": -1000000000.0,
             "title": "Carbonfactor",
-            "description": "碳排放因子（kg/单位）；可为负（如光伏抵消），绝对值上限 1e9"
+            "description": "碳排放因子"
           }
         },
         "type": "object",
@@ -13225,12 +15468,12 @@
           "unitPrice": {
             "type": "number",
             "title": "Unitprice",
-            "description": "单价（元）；非负"
+            "description": "单价"
           },
           "carbonFactor": {
             "type": "number",
             "title": "Carbonfactor",
-            "description": "碳排放因子（kg/单位）；可为负（如光伏抵消）"
+            "description": "碳排放因子"
           },
           "tags": {
             "items": {
@@ -14107,6 +16350,30 @@
             ],
             "title": "Predecessorids",
             "description": "前置任务ID列表"
+          },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "关联区块ID（可选）"
+          },
+          "buildingId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingid",
+            "description": "关联楼栋ID（可选）"
           }
         },
         "type": "object",
@@ -14484,6 +16751,30 @@
             "title": "Completed",
             "description": "完成度 0-1"
           },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "关联区块ID（未关联为 null）"
+          },
+          "buildingId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingid",
+            "description": "关联楼栋ID（未关联为 null）"
+          },
           "predecessors": {
             "items": {
               "$ref": "#/components/schemas/TaskDependencyInfo"
@@ -14503,6 +16794,8 @@
           "code",
           "description",
           "completed",
+          "blockId",
+          "buildingId",
           "predecessors"
         ],
         "title": "TaskResp",
@@ -14660,6 +16953,30 @@
               }
             ],
             "title": "Description"
+          },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "关联区块ID（null 解除关联）"
+          },
+          "buildingId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingid",
+            "description": "关联楼栋ID（null 解除关联）"
           }
         },
         "type": "object",
@@ -14714,6 +17031,30 @@
             "title": "Completed",
             "description": "完成度 0-1"
           },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "关联区块ID（未关联为 null）"
+          },
+          "buildingId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingid",
+            "description": "关联楼栋ID（未关联为 null）"
+          },
           "predecessors": {
             "items": {
               "$ref": "#/components/schemas/TaskDependencyInfo"
@@ -14746,6 +17087,8 @@
           "code",
           "description",
           "completed",
+          "blockId",
+          "buildingId",
           "predecessors",
           "isCritical"
         ],
@@ -15163,6 +17506,32 @@
         ],
         "title": "NotFoundResp",
         "description": "404 错误响应。"
+      },
+      "src__routers__block__NotFoundResp": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "NotFoundResp"
+      },
+      "src__routers__building__NotFoundResp": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "NotFoundResp"
       },
       "src__routers__chart__ConflictResp": {
         "properties": {
