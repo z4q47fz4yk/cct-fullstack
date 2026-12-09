@@ -65,6 +65,7 @@ function dependencyMeta(type: DependencyType): DependencyOption {
 
 const editingId = ref<number | null>(null)
 const editType = ref<DependencyType>('FS')
+const editLag = ref(0)
 
 // 行级 loading 状态：用于删除按钮 / 编辑保存按钮的 spinner
 const deletingId = ref<number | null>(null)
@@ -74,6 +75,7 @@ const savingId = ref<number | null>(null)
 function startEdit(predecessor: TaskDependencyInfo) {
   editingId.value = predecessor.id
   editType.value = predecessor.type
+  editLag.value = predecessor.lag
 }
 
 function cancelEdit() {
@@ -87,6 +89,8 @@ async function saveEdit(predecessor: TaskDependencyInfo) {
   // 与后端 TaskDependencyUpdate 语义保持一致：未变化的字段不发送
   const body: TaskDependencyUpdate = {}
   if (editType.value !== predecessor.type) body.type = editType.value
+  const nextLag = Number.isFinite(editLag.value) ? Math.trunc(editLag.value) : 0
+  if (nextLag !== predecessor.lag) body.lag = nextLag
 
   // 如果没有变化，关闭编辑态即可
   if (Object.keys(body).length === 0) {
@@ -270,6 +274,13 @@ function closeModal() {
               >
                 {{ dependencyMeta(p.type).short }}
               </span>
+              <span
+                v-if="p.lag !== 0"
+                class="badge badge-sm badge-ghost font-num"
+                :title="p.lag > 0 ? `延迟 ${p.lag} 天` : `允许提前 ${-p.lag} 天`"
+              >
+                {{ p.lag > 0 ? `+${p.lag}` : p.lag }}d
+              </span>
             </div>
             <!-- 行操作 -->
             <div class="flex items-center gap-0.5 shrink-0">
@@ -316,6 +327,18 @@ function closeModal() {
                     {{ opt.label }}
                   </option>
                 </select>
+              </div>
+
+              <!-- 滞后天数 -->
+              <div>
+                <label class="text-xs text-fg-subtle mb-1 block">滞后天数（lag）</label>
+                <input
+                  v-model.number="editLag"
+                  type="number"
+                  step="1"
+                  class="input input-sm w-full"
+                />
+                <p class="text-xs text-fg-subtle mt-1">正数延迟，负数允许提前/重叠。</p>
               </div>
             </div>
 

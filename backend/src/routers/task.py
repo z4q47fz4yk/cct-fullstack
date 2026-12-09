@@ -472,6 +472,7 @@ async def get_task_predecessors(
                 code=pred_task.code,
                 name=pred_task.name,
                 type=dep.type,
+                lag=dep.lag,
             )
         )
 
@@ -573,6 +574,7 @@ async def add_task_predecessor(
         task_id=id,
         predecessor_id=request.predecessor_id,
         type=request.type or DependencyType.FS,
+        lag=request.lag,
         project_id=project.id,
     )
     session.add(dep)
@@ -584,6 +586,7 @@ async def add_task_predecessor(
         code=predecessor.code,
         name=predecessor.name,
         type=dep.type,
+        lag=dep.lag,
     )
 
 
@@ -632,7 +635,7 @@ async def remove_task_predecessor(
         },
     },
     summary="更新前置任务依赖",
-    description="部分更新前置依赖的依赖类型",
+    description="部分更新前置依赖的依赖类型或滞后天数（lag 可为负数）",
 )
 async def update_task_predecessor(
     predecessor_id: int,
@@ -641,7 +644,7 @@ async def update_task_predecessor(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     task: Annotated[Task, Depends(get_task)],
 ):
-    """更新指定任务与前置任务之间的依赖关系（type）
+    """更新指定任务与前置任务之间的依赖关系（type / lag）
 
     依赖关系结构不变，无需重新检测循环。
     """
@@ -680,6 +683,7 @@ async def update_task_predecessor(
         code=predecessor.code,
         name=predecessor.name,
         type=dep.type,
+        lag=dep.lag,
     )
 
 

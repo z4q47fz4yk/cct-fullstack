@@ -219,6 +219,7 @@ class TaskDependencyService:
                 code=pred_task.code,
                 name=pred_task.name,
                 type=dep.type,
+                lag=dep.lag,
             )
             predecessors_map[dep.task_id].append(info)
 

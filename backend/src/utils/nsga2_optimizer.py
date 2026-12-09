@@ -19,8 +19,17 @@ from typing import TYPE_CHECKING, Dict, List, Literal, Optional
 import numpy as np
 from pymoo.algorithms.moo.nsga2 import NSGA2
 from pymoo.core.callback import Callback
+from pymoo.core.mutation import Mutation
 from pymoo.core.problem import Problem
+from pymoo.operators.crossover.sbx import SBX
+from pymoo.operators.repair.rounding import RoundingRepair
+from pymoo.operators.sampling.rnd import IntegerRandomSampling
 from pymoo.optimize import minimize
+
+# 整数决策与加速工期取整改变了目标值口径（成本、碳排、工期的具体含义与旧版不同），
+# 变更前落库的 OptimizationRun 与本版本结果不可比。版本号定义在
+# ``src.schemas.optimize.RunModelVersion``：新运行写入当前版本，历史运行由迁移补标
+# 为旧版本，运行列表与运行级读取接口按版本过滤。
 
 # ============================================================================
 # 数据类型
@@ -50,11 +59,13 @@ class DependencyInput:
         predecessor_id: 前置任务ID
         task_id: 当前任务ID
         type: 依赖类型（FS/SS/FF）
+        lag: 滞后天数；正数表示再等待，负数表示允许提前/重叠
     """
 
     predecessor_id: int
     task_id: int
     type: str = "FS"
+    lag: int = 0
 
 
 @dataclass
@@ -129,9 +140,8 @@ class OptimizationRequest:
         housing_enabled: 是否配置临时用房（项目 housing_resource_id 已设置）。
             与 housing_resource_carbon_factor 解耦：碳因子为 0 只表示用房排放为 0，
             不影响房间数派生。
-        housing_resource_carbon_factor: 临时用房碳排放因子（0 表示无用房排放）
-        housing_resource_max_reuses: 临时用房最大周转次数
-        housing_resource_reuse_count: 临时用房实际周转次数
+        housing_resource_carbon_factor: 临时用房碳排放因子（适配层已按周转
+            配置折减的有效因子，优化层直接使用；0 表示无用房排放）
         housing_safety_factor: 临时用房安全系数
         persons_per_room: 每间临时用房人数
     """
@@ -152,8 +162,6 @@ class OptimizationRequest:
     )
     housing_enabled: bool = False
     housing_resource_carbon_factor: float = 0.0
-    housing_resource_max_reuses: int = 1
-    housing_resource_reuse_count: int = 1
     housing_safety_factor: float = 1.2
     persons_per_room: int = 4
     # 现值折现的日历锚点（自然月结算用）；None 时退回旧 30 天结算口径
@@ -271,20 +279,21 @@ def compute_total_time(
     durations: List[float],
     start_offsets: List[int],
     in_degree: Dict[int, int],
-    graph: Dict[int, List[tuple[int, str]]],
+    graph: Dict[int, List[tuple[int, str, int]]],
     task_ids: List[int],
     task_id_to_idx: Dict[int, int],
 ) -> tuple[float, Dict[int, float]]:
     """
     根据任务工期和开始偏移计算总工期和每个任务的最早开始时间。
 
-    使用拓扑排序处理依赖关系（依赖关系不含 lag）。
+    使用拓扑排序处理依赖关系（FS/SS/FF 均支持有符号 lag）。
+    负 lag 允许后继提前/重叠；所有开始时间统一截断到不小于 0。
 
     Args:
         durations: 每个任务（按 task_ids 顺序）的工期
         start_offsets: 每个任务（按 task_ids 顺序）的开始偏移（天）
         in_degree: 每个任务的入度
-        graph: 邻接表 {predecessor_id: [(successor_id, dependency_type), ...]}
+        graph: 邻接表 {predecessor_id: [(successor_id, dependency_type, lag), ...]}
         task_ids: 任务ID列表
         task_id_to_idx: 任务ID到索引的映射
 
@@ -304,20 +313,24 @@ def compute_total_time(
 
     while queue:
         current = queue.popleft()
-        for succ, dependency_type in graph[current]:
+        for succ, dependency_type, lag in graph[current]:
             pred_start = earliest_start[current]
             pred_finish = earliest_start[current] + durations[task_id_to_idx[current]]
             successor_duration = durations[task_id_to_idx[succ]]
             successor_offset = start_offsets[task_id_to_idx[succ]]
 
-            # 不同依赖类型只改变前置时间点。
+            # 不同依赖类型只改变前置时间点；lag 可正可负。
             if dependency_type == "SS":
-                es = pred_start + successor_offset
+                es = pred_start + lag + successor_offset
             elif dependency_type == "FF":
-                es = pred_finish - successor_duration + successor_offset
+                es = pred_finish + lag - successor_duration + successor_offset
             else:
                 # FS 以及未知类型保持原有行为。
-                es = pred_finish + successor_offset
+                es = pred_finish + lag + successor_offset
+
+            # 负 lag 可能把开始时间推到项目边界之前，统一截断到 0。
+            # TODO(lag-diagnostic): 数据体检需要识别「被截断」的情形（下一提交实现）。
+            es = max(0.0, es)
 
             if succ not in earliest_start or es > earliest_start[succ]:
                 earliest_start[succ] = es
@@ -414,6 +427,34 @@ def calculate_present_value(
     return pv
 
 
+def adjusted_duration(
+    base_duration: float, accelerated: bool, accelerated_ratio: float
+) -> float:
+    """
+    按施工模式调整单个任务的工期（天）。
+
+    非加速模式保持名义工期。加速模式把名义工期乘以 accelerated_ratio 后
+    四舍五入到整天，下限 1 天，上限为名义工期：
+
+    - 名义工期 3 天 → 2 天（2.4 四舍五入）；
+    - 名义工期 2 天 → 2 天（1.6 四舍五入后与名义工期相同，加速不缩短工期，
+      成本溢价与生活碳排乘数都退化为 1）；
+    - 名义工期 0.5 天 → 0.5 天（0.4 不足 1 天，加速不缩短工期）。
+
+    Args:
+        base_duration: 名义工期（天）
+        accelerated: 是否采用加速模式
+        accelerated_ratio: 加速工期比例
+
+    Returns:
+        调整后的工期（天）；加速模式下为整天
+    """
+    if not accelerated:
+        return base_duration
+    rounded = max(1.0, float(round(base_duration * accelerated_ratio)))
+    return min(base_duration, rounded)
+
+
 def get_adjusted_durations_vectorized(
     T_N: np.ndarray, modes: np.ndarray, accelerated_ratio: float
 ) -> np.ndarray:
@@ -421,7 +462,8 @@ def get_adjusted_durations_vectorized(
     向量化版本：根据模式数组调整工期数组。
 
     模式 0,2: 工期不变
-    模式 1,3: 工期 × accelerated_ratio
+    模式 1,3: 工期 × accelerated_ratio 后四舍五入到整天（下限 1 天，
+    上限为名义工期），与 adjusted_duration 的单任务口径一致
 
     Args:
         T_N: 原始工期数组
@@ -431,7 +473,9 @@ def get_adjusted_durations_vectorized(
     Returns:
         调整后的工期数组
     """
-    return np.where(modes % 2 == 0, T_N, accelerated_ratio * T_N)
+    accelerated = (modes % 2) == 1
+    rounded = np.maximum(1.0, np.round(T_N * accelerated_ratio))
+    return np.where(accelerated, np.minimum(T_N, rounded), T_N)
 
 
 def get_mode_multipliers_vectorized(
@@ -508,14 +552,16 @@ def calculate_resource_violations_vectorized(
     然后统计每天每个资源的最大使用量，与约束比较得到违反量。
 
     对 earliest_starts / durations 向上取整（math.ceil）为天数索引，
-    避免加速任务（T_G < 1 天）被 int() 截断到 0 而跳过资源计入。
+    避免不足 1 天的任务被 int() 截断到 0 而跳过资源计入。
 
-    注（C-3 复核：非 bug，属有意行为）：本函数以「调整后工期」durations（即 T_G）
-    为除数把总用量均摊到每天。因此加速施工（模式 1/3，T_G < T_N）会使该任务对受
-    约束资源的日用量密度「自动升高」——这与 get_mode_multipliers_vectorized 的成本
-    模型语义一致：数量视为不变，仅成本/碳排乘数随模式变化，而约束判定反映的是
-    「同样的总用量被压缩到更短工期」。注意受约束资源仅限已显式配置 resource_constraint、
-    且该资源在该任务存在用量的列；其余资源的用量不参与约束判定。
+    注（C-3 复核：非 bug，属有意行为）：本函数把总用量按「向上取整后的天数」
+    ceil(T_G) 均摊到每天，再与约束比较。加速施工（模式 1/3）的 T_G 已是整天
+    （见 adjusted_duration），因此 ceil(T_G) == T_G；只有名义工期不足 1 天
+    时会出现一位偏差。加速使 T_G 变短，该任务对受约束资源的日用量密度随之
+    升高——这与 get_mode_multipliers_vectorized 的成本模型语义一致：数量视为
+    不变，仅成本/碳排乘数随模式变化，而约束判定反映的是「同样的总用量被压缩
+    到更短工期」。注意受约束资源仅限已显式配置 resource_constraint、且该资源
+    在该任务存在用量的列；其余资源的用量不参与约束判定。
 
     Args:
         durations: 每个任务的工期数组
@@ -590,9 +636,9 @@ class ConstructionProblem(Problem):
     """
     施工作业计划优化问题定义。
 
-    决策变量：
-    - 前 n_var/2 个：每个任务的施工模式（0-3 的整数）
-    - 后 n_var/2 个：每个任务的开始时间偏移（0-max_offset 的整数）
+    决策变量（全部为整数，搜索空间为离散格点）：
+    - 前 n_var/2 个：每个任务的施工模式（0-3）
+    - 后 n_var/2 个：每个任务的开始时间偏移（0-max_offset 天）
 
     目标函数：
     - f1: 现值成本（最小化）
@@ -613,7 +659,7 @@ class ConstructionProblem(Problem):
         base_resource_usage_matrix: np.ndarray,
         resource_constraints: np.ndarray,
         in_degree: Dict[int, int],
-        graph: Dict[int, List[tuple[int, str]]],
+        graph: Dict[int, List[tuple[int, str, int]]],
         task_id_to_idx: Dict[int, int],
         max_start_offset: int = 60,
         discount_rate: float = 0.05 / 12,
@@ -622,8 +668,6 @@ class ConstructionProblem(Problem):
         labor_by_task_idx: np.ndarray | None = None,
         housing_enabled: bool = False,
         housing_resource_carbon_factor: float = 0.0,
-        housing_resource_max_reuses: int = 1,
-        housing_resource_reuse_count: int = 1,
         housing_safety_factor: float = 1.2,
         persons_per_room: int = 4,
         **kwargs,
@@ -648,9 +692,8 @@ class ConstructionProblem(Problem):
             labor_by_task_idx: 每个任务的 labor 总工日（用于 peak_personnel 派生）
             housing_enabled: 是否配置临时用房（项目 housing_resource_id 已设置）。
                 与 carbon_factor 解耦：因子为 0 只表示用房排放为 0，不影响房间数派生。
-            housing_resource_carbon_factor: 临时用房碳排放因子（0 表示无用房排放）
-            housing_resource_max_reuses: 临时用房最大周转次数
-            housing_resource_reuse_count: 临时用房实际周转次数
+            housing_resource_carbon_factor: 临时用房碳排放因子（适配层已按
+                周转配置折减的有效因子，优化层直接使用；0 表示无用房排放）
             housing_safety_factor: 临时用房安全系数
             persons_per_room: 每间临时用房人数
         """
@@ -659,8 +702,8 @@ class ConstructionProblem(Problem):
             n_obj=3,
             n_constr=len(resource_constraints),
             xl=np.array([0] * n_tasks + [0] * n_tasks),
-            xu=np.array([4] * n_tasks + [max_start_offset] * n_tasks),
-            type_var=int,
+            xu=np.array([3] * n_tasks + [max_start_offset] * n_tasks),
+            vtype=int,
             **kwargs,
         )
         self.n_tasks = n_tasks
@@ -691,8 +734,6 @@ class ConstructionProblem(Problem):
         )
         self.housing_enabled = housing_enabled
         self.housing_resource_carbon_factor = housing_resource_carbon_factor
-        self.housing_resource_max_reuses = housing_resource_max_reuses
-        self.housing_resource_reuse_count = housing_resource_reuse_count
         self.housing_safety_factor = housing_safety_factor
         self.persons_per_room = persons_per_room
 
@@ -771,6 +812,8 @@ class ConstructionProblem(Problem):
         G: List[np.ndarray] = []
 
         for xi in x:
+            # 种群 X 由整数算子维护，已是整数；这里保留转换作为浮点泄漏的防线，
+            # 并统一走截断语义（xl=0，截断等价于向下取整）。
             xi_int = xi.astype(int)
             modes = xi_int[: self.n_tasks]
             offsets = xi_int[self.n_tasks :]
@@ -823,12 +866,9 @@ class ConstructionProblem(Problem):
             peak_personnel = self._compute_peak_personnel(T_G, earliest_starts_array)
             housing_rooms = self._compute_housing_rooms(peak_personnel)
             if self.housing_enabled:
-                divisor = max(1, self.housing_resource_max_reuses) * max(
-                    1, self.housing_resource_reuse_count
-                )
-                total_emission += housing_rooms * (
-                    self.housing_resource_carbon_factor / divisor
-                )
+                # 碳因子已由适配层按周转配置预折减（摊销份额 = 实际周转次数 /
+                # 最大周转次数），优化层直接使用有效因子，不再做任何调整
+                total_emission += housing_rooms * self.housing_resource_carbon_factor
 
             f1.append(pv_cost)
             f2.append(total_emission)
@@ -845,6 +885,89 @@ class ConstructionProblem(Problem):
 
         out["F"] = np.column_stack([f1, f2, f3])
         out["G"] = np.array(G)
+
+
+class IntegerMutation(Mutation):
+    """
+    整数决策变量的变异算子。
+
+    pymoo 的 PM 面向连续变量：对整数个体，步长通常小于半个单元格，取整后
+    不改变取值。实测模式位只有 0.8% 的变异能改变取值、偏移位 40.6%，模式
+    维度的探索几乎停住。本算子保证每次触发都改变解码值：
+
+    - 模式位在除当前值以外的三种模式中均匀取一个；
+    - 偏移位取对称几何步长（1 天概率 1/2、2 天概率 1/4、依此类推），
+      越界时反射回取值范围内。
+
+    逐变量触发概率沿用 pymoo 的默认值 min(0.5, 1/n_var)，与 PM 的取值一致。
+    """
+
+    def __init__(
+        self, n_tasks: int, max_offset: int, n_modes: int = 4, **kwargs
+    ) -> None:
+        """
+        Args:
+            n_tasks: 任务数量（前 n_tasks 个基因是模式位）
+            max_offset: 偏移位的上界（天）
+            n_modes: 模式取值个数（0 到 n_modes-1）
+            **kwargs: 传给 Mutation 的参数（prob、prob_var）
+        """
+        super().__init__(**kwargs)
+        self.n_tasks = n_tasks
+        self.max_offset = max_offset
+        self.n_modes = n_modes
+
+    def _do(
+        self,
+        problem: Problem,
+        X: np.ndarray,
+        *args,
+        random_state: Optional[np.random.Generator] = None,
+        **kwargs,
+    ) -> np.ndarray:
+        """执行变异，返回与输入同形状的整数矩阵。
+
+        Args:
+            problem: 优化问题（读取逐变量触发概率）
+            X: 决策变量矩阵 (n, n_var)
+            random_state: numpy 随机数生成器
+
+        Returns:
+            变异后的决策变量矩阵
+        """
+        if random_state is None:
+            random_state = np.random.default_rng()
+
+        X = X.copy()
+        n_rows, n_var = X.shape
+        n_tasks = self.n_tasks
+        prob_var = float(self.get_prob_var(problem))
+        trigger = random_state.random((n_rows, n_var)) < prob_var
+
+        # 模式位：在除当前值以外的模式里均匀取一个
+        current_modes = X[:, :n_tasks]
+        draw = random_state.integers(0, self.n_modes - 1, size=(n_rows, n_tasks))
+        candidate_modes = draw + (draw >= current_modes)
+        X[:, :n_tasks] = np.where(trigger[:, :n_tasks], candidate_modes, current_modes)
+
+        # 偏移位：对称几何步长，越界反射后裁剪
+        current_offsets = X[:, n_tasks:]
+        steps = random_state.geometric(0.5, size=(n_rows, n_var - n_tasks))
+        signs = random_state.choice((-1, 1), size=(n_rows, n_var - n_tasks))
+        candidate_offsets = current_offsets + signs * steps
+        upper = self.max_offset
+        candidate_offsets = np.where(
+            candidate_offsets < 0, -candidate_offsets, candidate_offsets
+        )
+        candidate_offsets = np.where(
+            candidate_offsets > upper, 2 * upper - candidate_offsets, candidate_offsets
+        )
+        candidate_offsets = np.clip(candidate_offsets, 0, upper)
+        X[:, n_tasks:] = np.where(
+            trigger[:, n_tasks:], candidate_offsets, current_offsets
+        )
+
+        return X
 
 
 class OptimizerCallback(Callback):
@@ -908,11 +1031,11 @@ def build_problem(
     # Duration: 直接从 tasks 获取
     task_id_to_duration = {t.id: t.duration for t in request.tasks}
 
-    # 依赖图（依赖关系只保留类型，无 lag）
-    graph: Dict[int, List[tuple[int, str]]] = defaultdict(list)
+    # 依赖图（保留类型与有符号 lag）
+    graph: Dict[int, List[tuple[int, str, int]]] = defaultdict(list)
     in_degree: Dict[int, int] = defaultdict(int)
     for dep in request.dependencies:
-        graph[dep.predecessor_id].append((dep.task_id, dep.type))
+        graph[dep.predecessor_id].append((dep.task_id, dep.type, dep.lag))
         in_degree[dep.task_id] += 1
     for tid in task_ids:
         if tid not in in_degree:
@@ -997,8 +1120,6 @@ def build_problem(
         labor_by_task_idx=request.labor_by_task_idx,
         housing_enabled=request.housing_enabled,
         housing_resource_carbon_factor=request.housing_resource_carbon_factor,
-        housing_resource_max_reuses=request.housing_resource_max_reuses,
-        housing_resource_reuse_count=request.housing_resource_reuse_count,
         housing_safety_factor=request.housing_safety_factor,
         persons_per_room=request.persons_per_room,
     )
@@ -1033,7 +1154,17 @@ def run_optimization(
     problem, config = build_problem(request)
 
     # 创建算法
-    algorithm = NSGA2(pop_size=config.pop_size, eliminate_duplicates=True)
+    # 离散搜索接线：整数采样 + SBX（出口四舍五入回整数）+ 整数变异。
+    # 只声明 vtype 不会改变算子行为，整数性必须由算子维护。
+    algorithm = NSGA2(
+        pop_size=config.pop_size,
+        sampling=IntegerRandomSampling(),
+        crossover=SBX(eta=15, prob=0.9, vtype=float, repair=RoundingRepair()),
+        mutation=IntegerMutation(
+            n_tasks=problem.n_tasks, max_offset=problem.max_start_offset
+        ),
+        eliminate_duplicates=True,
+    )
 
     # 创建回调适配器
     opt_callback = OptimizerCallback(

@@ -40,6 +40,7 @@ def set_target_metadata():
 
     from src.models import (
         ai_usage,  # noqa: F401
+        allocation_profile,  # noqa: F401
         auth,  # noqa: F401
         block,  # noqa: F401
         building,  # noqa: F401

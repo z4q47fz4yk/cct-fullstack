@@ -11,13 +11,14 @@ const { currentTask, availableTasks } = defineProps<{
 const open = defineModel<boolean>('open', { default: false })
 
 const emit = defineEmits<{
-  add: [payload: { predecessorId: number; type: DependencyType }]
+  add: [payload: { predecessorId: number; type: DependencyType; lag: number }]
 }>()
 
 // 内部状态
 const searchQuery = ref('')
 const selectedTaskId = ref<number | null>(null)
 const dependencyType = ref<DependencyType>('FS')
+const lag = ref(0)
 
 // 依赖类型选项
 const dependencyOptions: {
@@ -75,6 +76,7 @@ const resetForm = () => {
   searchQuery.value = ''
   selectedTaskId.value = null
   dependencyType.value = 'FS'
+  lag.value = 0
 }
 
 // 添加依赖
@@ -83,6 +85,7 @@ const handleAdd = () => {
   emit('add', {
     predecessorId: selectedTaskId.value,
     type: dependencyType.value,
+    lag: Number.isFinite(lag.value) ? Math.trunc(lag.value) : 0,
   })
   closeModal()
 }
@@ -135,6 +138,21 @@ const handleAdd = () => {
             {{ opt.label }}
           </option>
         </select>
+      </div>
+
+      <!-- 滞后天数 -->
+      <div>
+        <legend class="fieldset-legend text-sm">滞后天数（lag）</legend>
+        <input
+          v-model.number="lag"
+          type="number"
+          step="1"
+          class="input input-bordered w-full"
+          placeholder="0"
+        />
+        <p class="text-xs text-fg-subtle mt-1">
+          正数表示在前置约束上再等待；负数表示允许提前/重叠（如 -2 允许提前 2 天）。
+        </p>
       </div>
 
       <!-- 信息提示框 -->

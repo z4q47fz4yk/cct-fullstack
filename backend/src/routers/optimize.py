@@ -45,6 +45,7 @@ from src.schemas.optimize import (
     ResourceConstraintUpdate,
     RunConfig,
     RunCreateResp,
+    RunModelVersion,
     RunResp,
     RunTaskSnapshotResp,
     RunUpdate,
@@ -90,24 +91,41 @@ router = APIRouter(
 )
 
 
+def _ensure_current_model_version(run: OptimizationRun) -> None:
+    """旧模型版本的运行与当前结果不可比，运行级读取接口一律拒绝。"""
+    if run.model_version != RunModelVersion.CURRENT:
+        raise HTTPException(
+            409,
+            f"优化记录 ID {run.id} 的模型版本为 {run.model_version}，"
+            f"当前版本为 {RunModelVersion.CURRENT}，目标值口径不同，结果不可比",
+        )
+
+
 @router.get(
     "",
     status_code=200,
     response_model=ListResp[RunResp],
     summary="列出优化记录",
-    description="列出过去运行的优化记录",
+    description=(
+        "列出过去运行的优化记录。仅返回当前优化模型版本的运行，"
+        "旧版本运行的目标值口径不同，不可与当前结果比较。"
+    ),
 )
 async def list_optimize_records(
     session: Annotated[AsyncSession, Depends(get_session)],
     project: CurrentProject,
     paginate: Annotated[PagiCallable, Depends(get_pagination)],
 ):
-    """列出所有优化运行记录"""
+    """列出当前模型版本的优化运行记录"""
     stmt = project_filter(select(OptimizationRun), OptimizationRun, project.id)
+    stmt = stmt.where(col(OptimizationRun.model_version) == RunModelVersion.CURRENT)
     stmt_count = project_count_filter(
         select(func.count()).select_from(OptimizationRun),
         OptimizationRun,
         project.id,
+    )
+    stmt_count = stmt_count.where(
+        col(OptimizationRun.model_version) == RunModelVersion.CURRENT
     )
 
     # 稳定排序（创建时间倒序，id 防并列），保证分页间不漂移
@@ -125,7 +143,9 @@ async def list_optimize_records(
     response_model=RunResp,
     status_code=200,
     summary="获取优化运行状态",
-    description="跟踪优化任务的完成情况",
+    description=(
+        "跟踪优化任务的完成情况。旧模型版本的运行与当前结果不可比，返回 409。"
+    ),
 )
 async def get_optimize_record_status(
     id: uuid.UUID,
@@ -139,6 +159,7 @@ async def get_optimize_record_status(
     run = (await session.exec(stmt)).first()
     if not run:
         raise HTTPException(404, f"优化记录 ID {id} 不存在")
+    _ensure_current_model_version(run)
     return run
 
 
@@ -150,6 +171,7 @@ async def get_optimize_record_status(
     description=(
         "返回运行创建时持久化的任务集合与依赖关系快照，"
         "用于按该运行对应的依赖拓扑回放 Pareto 解的甘特图。"
+        "旧模型版本的运行返回 409。"
     ),
 )
 async def get_optimize_run_snapshot(
@@ -163,6 +185,7 @@ async def get_optimize_run_snapshot(
     run = (await session.exec(stmt)).first()
     if not run:
         raise HTTPException(404, f"优化记录 ID {id} 不存在")
+    _ensure_current_model_version(run)
     return RunTaskSnapshotResp(
         tasks=run.task_snapshot,
         dependencies=run.dependency_snapshot,
@@ -174,7 +197,7 @@ async def get_optimize_run_snapshot(
     status_code=200,
     response_model=ListResp[OptimizeSolution],
     summary="获取优化结果",
-    description="获取 Pareto 最优解列表",
+    description="获取 Pareto 最优解列表。旧模型版本的运行与当前结果不可比，返回 409。",
 )
 async def list_optimize_record_result(
     id: uuid.UUID,
@@ -189,6 +212,7 @@ async def list_optimize_record_result(
     run = (await session.exec(run_stmt)).first()
     if not run:
         raise HTTPException(404, f"优化记录 ID {id} 不存在")
+    _ensure_current_model_version(run)
 
     if run.status != RunStatusEnum.SUCCESS:
         raise HTTPException(400, f"优化尚未完成，当前状态: {run.status.value}")
@@ -217,7 +241,7 @@ async def list_optimize_record_result(
         "将多个已完成（SUCCESS）优化运行的 Pareto 解合并，"
         "剔除被支配与目标值重复的解，返回新的非支配前缘。"
         "参与合并的运行须属于同一项目，且各运行覆盖的任务 id 集合必须一致，"
-        "否则返回 422。"
+        "否则返回 422。旧模型版本的运行与当前结果不可比，返回 409。"
     ),
 )
 async def merge_optimize_solutions(
@@ -230,7 +254,7 @@ async def merge_optimize_solutions(
     if not run_ids:
         raise HTTPException(422, "run_ids 不能为空")
 
-    # 校验每个 run 存在、属于当前项目且已完成
+    # 校验每个 run 存在、属于当前项目、版本一致且已完成
     runs: list[OptimizationRun] = []
     for run_id in run_ids:
         stmt = project_filter(select(OptimizationRun), OptimizationRun, project.id)
@@ -238,6 +262,7 @@ async def merge_optimize_solutions(
         run = (await session.exec(stmt)).first()
         if not run:
             raise HTTPException(404, f"优化记录 ID {run_id} 不存在")
+        _ensure_current_model_version(run)
         if run.status != RunStatusEnum.SUCCESS:
             raise HTTPException(
                 400,
@@ -305,6 +330,7 @@ async def create_optimize_record(
             task_id=d.task_id,
             predecessor_id=d.predecessor_id,
             type=d.type,
+            lag=d.lag,
         )
         for d in data.dependencies
     ]
@@ -323,6 +349,7 @@ async def create_optimize_record(
         accelerated_ratio=config.accelerated_ratio,
         max_offset=config.max_offset,
         usage_type=usage_type,
+        model_version=RunModelVersion.CURRENT,
         status=RunStatusEnum.PENDING,
     )
     session.add(run)

@@ -67,6 +67,16 @@ const allocatedQuantity = computed<Record<string, number>>({
 // 表单校验：当前工序的错误
 const fieldErrors = ref<Record<string, string>>({})
 
+// 行级来源：与猜测初始值一致的行是模型结果（MODEL），改过的为人工（MANUAL）
+function itemSource(resourceName: string): 'MANUAL' | 'MODEL' {
+  if (!taskId.value) return 'MANUAL'
+  const guessed = store.guessedQuantities.get(taskId.value)
+  const allocated = store.allocatedResourceQuantities.get(taskId.value)
+  if (guessed == null || allocated == null) return 'MANUAL'
+  if ((guessed[resourceName] ?? null) == null) return 'MANUAL'
+  return guessed[resourceName] === allocated[resourceName] ? 'MODEL' : 'MANUAL'
+}
+
 function validateQuantity(resourceName: string, value: number): boolean {
   const item = resourceItems.value.find((i) => i.resourceName === resourceName)
   if (!item) return true
@@ -133,6 +143,11 @@ defineEmits<{
                 <span v-if="item.cargo" class="badge badge-sm badge-info whitespace-nowrap">
                   {{ item.cargo }}
                 </span>
+                <span
+                  v-if="itemSource(item.resourceName) === 'MODEL'"
+                  class="badge badge-sm badge-secondary whitespace-nowrap"
+                  >模型</span
+                >
               </div>
             </td>
             <td>

@@ -6,6 +6,8 @@ import uuid
 import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
+from sqlalchemy import DefaultClause
+from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.models.optimize import (
@@ -17,7 +19,12 @@ from src.models.optimize import (
 from src.models.project import Project
 from src.models.resource import Resource, ResourceCategory
 from src.models.task import Task, TaskDependency
-from src.schemas.optimize import DependencySnapshot, TaskSnapshot, TaskStrategy
+from src.schemas.optimize import (
+    DependencySnapshot,
+    RunModelVersion,
+    TaskSnapshot,
+    TaskStrategy,
+)
 from src.schemas.task import DependencyType
 
 # 默认项目 id
@@ -258,6 +265,80 @@ async def test_list_optimize(
     assert len(data["items"]) == expected_items
 
 
+async def test_list_optimize_filters_legacy_model_version(
+    db_session: AsyncSession, runs, client: AsyncClient
+):
+    """旧模型版本的运行不在列表中返回，计数同口径。"""
+    snap_tasks, snap_deps = _snapshots()
+    legacy_uuid = uuid.UUID("00000000-0000-0000-0000-00000000005e")
+    db_session.add(
+        OptimizationRun(
+            id=legacy_uuid,
+            project_id=PID,
+            name="旧口径",
+            task_snapshot=snap_tasks,
+            dependency_snapshot=snap_deps,
+            pop_size=50,
+            max_gen=100,
+            irr=0.05,
+            accelerated_ratio=0.8,
+            max_offset=60,
+            model_version=RunModelVersion.LEGACY,
+            curr_gen=100,
+            status=RunStatusEnum.SUCCESS,
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.get(_url())
+    assert resp.status_code == 200
+    data = resp.json()
+    # runs fixture 的 4 条运行均为当前版本
+    assert data["total"] == 4
+    ids = {item["id"] for item in data["items"]}
+    assert str(legacy_uuid) not in ids
+    assert {item["modelVersion"] for item in data["items"]} == {RunModelVersion.CURRENT}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("running_status", id="running_status"),
+        pytest.param("result", id="result"),
+        pytest.param("tasks", id="tasks"),
+    ],
+)
+async def test_legacy_model_version_run_rejected(
+    db_session: AsyncSession, client: AsyncClient, path: str
+):
+    """旧模型版本的运行不出现在列表，也不能按 ID 读取结果（409）。"""
+    snap_tasks, snap_deps = _snapshots()
+    legacy_uuid = uuid.UUID("00000000-0000-0000-0000-00000000005f")
+    db_session.add(
+        OptimizationRun(
+            id=legacy_uuid,
+            project_id=PID,
+            task_snapshot=snap_tasks,
+            dependency_snapshot=snap_deps,
+            pop_size=50,
+            max_gen=100,
+            irr=0.05,
+            accelerated_ratio=0.8,
+            max_offset=60,
+            model_version=RunModelVersion.LEGACY,
+            curr_gen=100,
+            status=RunStatusEnum.SUCCESS,
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.get(f"{_url()}/{legacy_uuid}/{path}")
+    assert resp.status_code == 409
+    detail = resp.json()["detail"]
+    assert "模型版本" in detail
+    assert str(legacy_uuid) in detail
+
+
 @pytest.mark.parametrize(
     "run_id_str, code",
     [
@@ -280,6 +361,7 @@ async def test_get_running_status(
         assert "name" in data
         assert "currGen" in data
         assert "maxGen" in data
+        assert "modelVersion" in data
         assert "acceleratedRatio" in data
         assert "maxOffset" in data
         assert "createdAt" in data
@@ -480,6 +562,7 @@ async def snapshot_tasks(db_session: AsyncSession):
             task_id=11,
             predecessor_id=10,
             type=DependencyType.FS,
+            lag=-2,
         )
     )
     await db_session.commit()
@@ -503,6 +586,7 @@ async def test_create_optimize_persists_snapshot(
     run = await db_session.get(OptimizationRun, run_id)
     assert run is not None
     assert run.name == "串行 #1"
+    assert run.model_version == RunModelVersion.CURRENT
     assert [(t.id, t.code, t.name, t.duration) for t in run.task_snapshot] == [
         (10, "SNAP-1", "snap1", 2.0),
         (11, "SNAP-2", "snap2", 3.0),
@@ -512,6 +596,7 @@ async def test_create_optimize_persists_snapshot(
     assert dep.task_id == 11
     assert dep.predecessor_id == 10
     assert dep.type == DependencyType.FS
+    assert dep.lag == -2
 
 
 async def test_create_optimize_without_name(
@@ -711,6 +796,51 @@ async def test_merge_empty_run_ids(client: AsyncClient):
     """空 run_ids 返回 422（Pydantic min_length）。"""
     resp = await client.post(f"{_url()}/merge", json={"run_ids": []})
     assert resp.status_code == 422
+
+
+async def test_merge_rejects_legacy_model_version(
+    db_session: AsyncSession, merge_runs, client: AsyncClient
+):
+    """旧模型版本的运行不能与当前版本结果合并（目标值口径不同）。"""
+    legacy_uuid = uuid.UUID("00000000-0000-0000-0000-00000000000d")
+    snap_tasks, snap_deps = _snapshots()
+    db_session.add(
+        OptimizationRun(
+            id=legacy_uuid,
+            project_id=PID,
+            name="旧口径",
+            task_snapshot=snap_tasks,
+            dependency_snapshot=snap_deps,
+            pop_size=50,
+            max_gen=100,
+            irr=0.05,
+            accelerated_ratio=0.8,
+            max_offset=60,
+            model_version=RunModelVersion.LEGACY,
+            curr_gen=100,
+            status=RunStatusEnum.SUCCESS,
+        )
+    )
+    db_session.add(
+        ParetoSolution(
+            run_id=legacy_uuid,
+            strategies=[_strategy(1, 0, 0), _strategy(2, 0, 5)],
+            cost=90.0,
+            emission=20.0,
+            duration=7.0,
+            violations=[],
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.post(
+        f"{_url()}/merge",
+        json={"run_ids": [str(MERGE_A_UUID), str(legacy_uuid)]},
+    )
+    assert resp.status_code == 409
+    detail = resp.json()["detail"]
+    assert "模型版本" in detail
+    assert str(legacy_uuid) in detail
 
 
 # =============================================================================
@@ -914,3 +1044,40 @@ async def test_optimize_project_404(client: AsyncClient):
     assert resp.status_code == 404
     resp = await client.get(f"{_url(pid=9999)}/constraints")
     assert resp.status_code == 404
+
+
+def test_dependency_snapshot_defaults_missing_lag_to_zero():
+    """历史运行的依赖快照没有 lag 字段，反序列化时应退化为 0。"""
+    snap = DependencySnapshot.model_validate({
+        "taskId": 11,
+        "predecessorId": 10,
+        "type": "FS",
+    })
+    assert snap.lag == 0
+
+
+def test_model_version_column_defaults_to_legacy():
+    """绕过 ORM 的插入落在旧版本，未标记的结果不会被当作可比较。"""
+    column = SQLModel.metadata.tables["optimization_run"].c.model_version
+    assert column.nullable is False
+    default = column.server_default
+    assert isinstance(default, DefaultClause)
+    assert str(default.arg) == str(RunModelVersion.LEGACY)
+
+
+async def test_adapter_carries_signed_lag_into_optimizer_request(
+    snapshot_tasks, db_session: AsyncSession
+):
+    """适配层应把数据库中的负 lag 原样传给 NSGA-II 依赖输入。"""
+    from src.schemas.optimize import RunConfig
+    from src.services.optimization_adapter import (
+        OptimizationAdapter,
+        load_optimization_data,
+    )
+
+    data = await load_optimization_data(db_session, PID)
+    request = OptimizationAdapter(data, RunConfig()).to_nsga2_request("lag-test")
+
+    dep = next(d for d in request.dependencies if d.task_id == 11)
+    assert dep.predecessor_id == 10
+    assert dep.lag == -2

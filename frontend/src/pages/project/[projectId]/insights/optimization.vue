@@ -624,6 +624,9 @@ const tableSelectedId = computed<number | null>({
                 最近一次优化
               </button>
             </div>
+            <p class="text-xs text-fg-subtle mt-2">
+              仅列出当前算法版本的运行记录，旧版本生成的结果不可比，不再展示
+            </p>
           </div>
         </div>
       </div>

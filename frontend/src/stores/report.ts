@@ -3,6 +3,7 @@ import { useMutation } from '@pinia/colada'
 import {
   confirmMappingMutation,
   allocateResourcesMutation,
+  guessBatchAllocationMutation,
   submitImportMutation,
 } from '@/client/@pinia/colada.gen'
 import { defineStore } from 'pinia'
@@ -11,6 +12,8 @@ import { useProjectStorage } from '@/composables/useProjectStorage'
 import { useProjectContext } from '@/composables/useProjectContext'
 
 type Phase = 'PENDING' | 'MAPPING' | 'ALLOCATING' | 'COMPLETED'
+/** 分配值来源：模型猜测回填后未改动 → MODEL；人工改动过 → MANUAL */
+type AllocationSource = 'MANUAL' | 'MODEL'
 
 export const useDailyReportStoreV2 = defineStore('report', () => {
   const { currentProjectId } = useProjectContext()
@@ -89,6 +92,12 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     'report:allocated-resource-items',
     new Map() as Map<number, Record<string, number>>,
   )
+  // 3.1.1 模型猜测回填的初始值 Map<task_id, resource_name, quantity>
+  // 数值与猜测值一致的行 source=MODEL；人工改动过（数值不同）的行 source=MANUAL
+  const guessedQuantities = useProjectStorage(
+    'report:guessed-quantities',
+    new Map() as Map<number, Record<string, number>>,
+  )
   // 3.2 展平的资源使用（运输类条目透传 cargo，须与确认映射一致）
   const resourceUsages = computed<AllocationCreateItem[]>(() => {
     const cargoByName = new Map<string, string | null>()
@@ -97,19 +106,54 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     }
     const res = []
     for (const [taskId, resourceQuantities] of allocatedResourceQuantities.value.entries()) {
+      const guessedOfTask = guessedQuantities.value.get(taskId)
       for (const [resourceName, quantity] of Object.entries(resourceQuantities)) {
         // 后端不接受 quantity 为 0 的资源
-        if (quantity != 0)
+        if (quantity != 0) {
+          const source: AllocationSource =
+            guessedOfTask != null && guessedOfTask[resourceName] === quantity ? 'MODEL' : 'MANUAL'
           res.push({
             taskId,
             resourceName,
             quantity,
             cargo: cargoByName.get(resourceName) ?? null,
+            source,
           })
+        }
       }
     }
     return res
   })
+  // 3.2.1 自动猜测：按强度档案把每条确认总量分摊到工序
+  const guessAllocationMute = useMutation(guessBatchAllocationMutation())
+  const guessInfo = ref<{
+    strategy: string
+    warnings: string[]
+    profileId: number | null
+  } | null>(null)
+  async function guessAllocation() {
+    const resp = await guessAllocationMute.mutateAsync({
+      path: { project_id: currentProjectId.value!, batch_id: batchId.value },
+    })
+    // 回填分配表：覆盖既有分配（模型结果可整批重算，人工行会被旧值对比覆盖）
+    allocatedResourceQuantities.value.clear()
+    guessedQuantities.value.clear()
+    for (const item of resp.items) {
+      if (!allocatedResourceQuantities.value.has(item.taskId)) {
+        allocatedResourceQuantities.value.set(item.taskId, {})
+      }
+      if (!guessedQuantities.value.has(item.taskId)) {
+        guessedQuantities.value.set(item.taskId, {})
+      }
+      allocatedResourceQuantities.value.get(item.taskId)![item.resourceName] = item.quantity
+      guessedQuantities.value.get(item.taskId)![item.resourceName] = item.quantity
+    }
+    guessInfo.value = {
+      strategy: resp.strategy,
+      warnings: resp.warnings ?? [],
+      profileId: resp.profileId ?? null,
+    }
+  }
   // 3.3 提交
   const allocateResourcesMute = useMutation(allocateResourcesMutation())
   async function allocateResources() {
@@ -144,6 +188,8 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     batchId.value = ''
     mappingChanges.value = []
     allocatedResourceQuantities.value.clear()
+    guessedQuantities.value.clear()
+    guessInfo.value = null
     error.value = ''
     currentPhase.value = 'PENDING'
   }
@@ -153,6 +199,7 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
       () =>
         confirmMappingMute.isLoading.value ||
         allocateResourcesMute.isLoading.value ||
+        guessAllocationMute.isLoading.value ||
         submitImportMute.isLoading.value,
     ),
     currentPhase,
@@ -164,6 +211,9 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     mappingChanges,
     confirmMapping,
     allocatedResourceQuantities,
+    guessedQuantities,
+    guessInfo,
+    guessAllocation,
     resourceUsages,
     allocateResources,
     submitReport,

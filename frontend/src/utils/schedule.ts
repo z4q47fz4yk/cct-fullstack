@@ -1,22 +1,36 @@
 import type { TaskResp } from '@/client/types.gen'
 
 /**
- * 计算工序的起始天数（基于前置工序的 FS 逻辑）
- * 从 schedule.vue 提取，逻辑不变
+ * 计算工序的起始天数（支持 FS/SS/FF 与有符号 lag）
+ *
+ * lag 语义与后端 CPM / NSGA-II 保持一致：
+ * - FS: 前置结束 + lag
+ * - SS: 前置开始 + lag
+ * - FF: 前置结束 + lag - 本工序工期
+ * 负 lag 允许提前/重叠；结果小于 0 时截断到 0。
  */
 export function calculateStartDay(task: TaskResp, taskMap: Map<number, TaskResp>): number {
   if (!task.predecessors || task.predecessors.length === 0) return 0
 
-  let maxEndDay = 0
+  let maxStartDay = 0
   for (const pred of task.predecessors) {
     const predTask = taskMap.get(pred.id)
     if (predTask) {
       const predStartDay = calculateStartDay(predTask, taskMap)
       const predEndDay = predStartDay + predTask.duration
-      maxEndDay = Math.max(maxEndDay, predEndDay)
+      const lag = pred.lag ?? 0
+      let candidate: number
+      if (pred.type === 'SS') {
+        candidate = predStartDay + lag
+      } else if (pred.type === 'FF') {
+        candidate = predEndDay + lag - task.duration
+      } else {
+        candidate = predEndDay + lag
+      }
+      maxStartDay = Math.max(maxStartDay, candidate)
     }
   }
-  return maxEndDay
+  return Math.max(0, maxStartDay)
 }
 
 /**

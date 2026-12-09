@@ -9,6 +9,7 @@ from typing_extensions import Self
 
 from src.schemas.public.mixin import CamelCaseRespMixin
 from src.schemas.resource import ResourceCreate, ResourceFields
+from src.schemas.resource_usage import UsageSource
 from src.schemas.task import TaskSummary
 
 
@@ -158,6 +159,10 @@ class AllocationCreateItem(CamelCaseRespMixin):
     cargo: str | None = Field(
         default=None, description="货物类别（运输类条目，须与确认映射一致）"
     )
+    source: UsageSource = Field(
+        default=UsageSource.MANUAL,
+        description="分配来源: MANUAL=人工填写, MODEL=模型猜测（默认人工）",
+    )
 
 
 class AllocateRespItem(CamelCaseRespMixin):
@@ -165,6 +170,10 @@ class AllocateRespItem(CamelCaseRespMixin):
     quantity: int = Field(gt=0)
     task: TaskSummary
     cargo: str | None = Field(default=None, description="货物类别（运输类条目）")
+    source: UsageSource = Field(
+        default=UsageSource.MANUAL,
+        description="分配来源: MANUAL=人工填写, MODEL=模型猜测",
+    )
 
 
 class SubmitResp(CamelCaseRespMixin):

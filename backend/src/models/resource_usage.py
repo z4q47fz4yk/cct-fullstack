@@ -10,7 +10,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, SQLModel, text
 
-from src.schemas.resource_usage import UsageFields, UsageType
+from src.schemas.resource_usage import (
+    UsageFields,
+    UsageSource,
+    UsageType,
+)
 
 from .mixin import ProjectScopeMixin, TimeStampMixin
 
@@ -82,6 +86,24 @@ class TaskResourceUsage(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True)
         ),
     ]
 
+    # 分配来源（MANUAL/MODEL）：标记逐条用量是人工填写还是模型猜测；
+    # 旧数据与手动录入路径走 server_default 'MANUAL'。
+    source: Annotated[
+        UsageFields.Source,
+        Field(
+            default=UsageFields.Source.MANUAL,
+            sa_column=sa.Column(
+                postgresql.ENUM(
+                    UsageSource,
+                    name="usagesource",
+                    values_callable=lambda enum_cls: [e.value for e in enum_cls],
+                ),
+                nullable=False,
+                server_default=text("'MANUAL'"),
+            ),
+        ),
+    ]
+
 
 class ManualSubmissionBatch(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
     """手动录入批次 - 轻量级分组表"""
@@ -97,4 +119,4 @@ class ManualSubmissionBatch(TimeStampMixin, ProjectScopeMixin, SQLModel, table=T
     record_count: int = Field(default=0, description="包含的记录数")
 
 
-__all__ = ["TaskResourceUsage", "UsageType", "ManualSubmissionBatch"]
+__all__ = ["TaskResourceUsage", "UsageSource", "UsageType", "ManualSubmissionBatch"]
