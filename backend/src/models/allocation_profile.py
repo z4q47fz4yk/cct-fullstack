@@ -47,7 +47,9 @@ class AllocationProfile(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True)
     sample_days: int = Field(ge=0, description="估计覆盖的天数（进度轴长度）")
     diagnostics: dict[str, Any] = Field(
         default_factory=dict,
-        sa_column=sa.Column("diagnostics", sa.JSON, server_default=text("'{}'::json")),
+        sa_column=sa.Column(
+            "diagnostics", sa.JSON, nullable=False, server_default=text("'{}'::json")
+        ),
         description="诊断摘要（间隔分位数、方程数、告警等）",
     )
 

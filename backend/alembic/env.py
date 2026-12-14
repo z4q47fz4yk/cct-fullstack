@@ -1,5 +1,6 @@
 import asyncio
 from logging.config import fileConfig
+from typing import Any
 
 import alembic_postgresql_enum  # noqa: F401
 from alembic.script import write_hooks
@@ -66,6 +67,21 @@ def set_target_metadata():
 
 set_target_metadata()
 
+
+def include_object(
+    object_: Any, name: str | None, type_: str, reflected: bool, compare_to: Any
+) -> bool:
+    """忽略 Rust 版遗留的 sqlx 迁移表。
+
+    共享开发库里可能残留 ``_sqlx_migrations``（legacy/rust-server 使用），
+    它不属于 Python 侧模型；不排除时 ``alembic check`` / autogenerate
+    会把这张表误判为待删除。
+    """
+    if type_ == "table" and name == "_sqlx_migrations":
+        return False
+    return True
+
+
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
@@ -93,6 +109,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -100,7 +117,11 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        include_object=include_object,
+    )
 
     with context.begin_transaction():
         context.run_migrations()
