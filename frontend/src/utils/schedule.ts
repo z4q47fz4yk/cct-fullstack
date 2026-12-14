@@ -44,153 +44,140 @@ export function snapToWindow(startDay: number, windowDays?: number[] | null): nu
 }
 
 /**
- * 按拓扑依赖关系排序工序，用于甘特图从上到下的显示顺序
+ * 计算工序的“控制性前置工序”：决定其开始日的那条依赖。
+ *
+ * 多个前置同时成立时取候选开始日最大者；并列时取 id 较小者，
+ * 保证排序结果确定。
+ */
+function controllingPredecessorId(
+  task: TaskResp,
+  taskMap: Map<number, TaskResp>,
+  startDayMap: Map<number, number>,
+): number | null {
+  let best: { id: number; candidate: number } | null = null
+  for (const pred of task.predecessors ?? []) {
+    const predTask = taskMap.get(pred.id)
+    if (!predTask) continue
+    const predStartDay = startDayMap.get(pred.id) ?? 0
+    const predEndDay = predStartDay + predTask.duration
+    const lag = pred.lag ?? 0
+    const candidate =
+      pred.type === 'SS'
+        ? predStartDay + lag
+        : pred.type === 'FF'
+          ? predEndDay + lag - task.duration
+          : predEndDay + lag
+    if (
+      !best ||
+      candidate > best.candidate ||
+      (candidate === best.candidate && pred.id < best.id)
+    ) {
+      best = { id: pred.id, candidate }
+    }
+  }
+  return best?.id ?? null
+}
+
+/**
+ * 按依赖关系排序工序，用于甘特图从上到下的显示顺序
  *
  * 算法：
- * 1. 找连通分量（无向图 DFS）
- * 2. 每个分量内做有向 DFS 拓扑排序（后序反转）
- * 3. 分量间按根节点 (startDay, id) 排序
+ * 1. 每条工序挂到它的控制性前置工序下，形成森林；
+ * 2. 森林按先序遍历，同一前置下的分支按开始时间排序——先走完一个树枝，
+ *    再走下一个树枝；
+ * 3. 以先序优先级做 Kahn 拓扑排序，保证前置工序始终排在后继之上。
  *
  * 保证：
- * - 连通分量内的工序聚在一起（不会交叉）
- * - 前置工序总在后继工序之上
- * - DFS 遍历后继时按 (startDay, id) 排序，确保结果确定性
+ * - 前置工序总在后继工序之上（菱形依赖也成立）；
+ * - 同一控制性前置下的分支按开始时间升序、整枝连续；
+ * - 结果确定，不依赖输入顺序。
  */
 export function sortTasksForGantt<T extends TaskResp>(tasks: T[]): T[] {
   if (tasks.length === 0) return []
 
-  // 1. 构建 taskMap 和 startDay 映射
   const taskMap = new Map<number, T>()
+  for (const t of tasks) taskMap.set(t.id, t)
+
   const startDayMap = new Map<number, number>()
-  for (const t of tasks) {
-    taskMap.set(t.id, t)
-    startDayMap.set(t.id, calculateStartDay(t, taskMap))
+  for (const t of tasks) startDayMap.set(t.id, calculateStartDay(t, taskMap))
+
+  const byStart = (a: number, b: number) => {
+    const sa = startDayMap.get(a) ?? 0
+    const sb = startDayMap.get(b) ?? 0
+    return sa !== sb ? sa - sb : a - b
   }
 
-  // 2. 构建后继图（从 predecessors 反向推导）
+  // 1. 控制性前置关系构成的森林
+  const children = new Map<number, number[]>()
+  const parentOf = new Map<number, number | null>()
+  for (const t of tasks) {
+    parentOf.set(t.id, controllingPredecessorId(t, taskMap, startDayMap))
+    children.set(t.id, [])
+  }
+  for (const t of tasks) {
+    const parent = parentOf.get(t.id)
+    if (parent != null) children.get(parent)?.push(t.id)
+  }
+
+  // 2. 先序遍历森林：同一前置下按开始时间升序，整枝走完再走下一枝
+  const priority = new Map<number, number>()
+  const visited = new Set<number>()
+  let nextPriority = 0
+  const visit = (id: number) => {
+    if (visited.has(id)) return
+    visited.add(id)
+    priority.set(id, nextPriority++)
+    const kids = children.get(id) ?? []
+    kids.sort(byStart)
+    for (const kid of kids) visit(kid)
+  }
+
+  const roots = tasks.filter((t) => parentOf.get(t.id) == null).map((t) => t.id)
+  roots.sort(byStart)
+  for (const id of roots) visit(id)
+
+  // 依赖成环或前置缺失时，未访问节点按开始时间兜底
+  const leftovers = tasks.filter((t) => !visited.has(t.id)).map((t) => t.id)
+  leftovers.sort(byStart)
+  for (const id of leftovers) visit(id)
+
+  // 3. 按先序优先级做 Kahn 拓扑排序
   const successors = new Map<number, number[]>()
+  const indegree = new Map<number, number>()
   for (const t of tasks) {
     successors.set(t.id, [])
+    indegree.set(t.id, 0)
   }
   for (const t of tasks) {
     for (const pred of t.predecessors ?? []) {
-      const succs = successors.get(pred.id)
-      if (succs) succs.push(t.id)
+      if (!taskMap.has(pred.id)) continue
+      successors.get(pred.id)?.push(t.id)
+      indegree.set(t.id, (indegree.get(t.id) ?? 0) + 1)
     }
   }
 
-  // 3. 找连通分量（无向图 DFS）
-  const adj = new Map<number, number[]>()
-  for (const t of tasks) {
-    adj.set(t.id, [])
-  }
-  for (const t of tasks) {
-    for (const pred of t.predecessors ?? []) {
-      adj.get(t.id)?.push(pred.id)
-      adj.get(pred.id)?.push(t.id)
-    }
-  }
-
-  const visited = new Set<number>()
-  const components: number[][] = []
-
-  const dfsComponent = (id: number, comp: number[]) => {
-    visited.add(id)
-    comp.push(id)
-    for (const neighbor of adj.get(id) ?? []) {
-      if (!visited.has(neighbor)) {
-        dfsComponent(neighbor, comp)
-      }
-    }
-  }
-
-  // 按从小 id 开始 DFS，保证分量发现顺序确定性
-  const sortedIds = Array.from(taskMap.keys()).sort((a, b) => a - b)
-  for (const id of sortedIds) {
-    if (!visited.has(id)) {
-      const comp: number[] = []
-      dfsComponent(id, comp)
-      components.push(comp)
-    }
-  }
-
-  // 4. 每个分量内做有向 DFS 拓扑排序
+  const ready = tasks.filter((t) => (indegree.get(t.id) ?? 0) === 0).map((t) => t.id)
   const result: T[] = []
-  // 分量间排序键：分量中根节点（无前置的节点）的最小 (startDay, id)
-  const componentSortKeys = components.map((comp) => {
-    const roots = comp.filter((id) => {
-      const t = taskMap.get(id)!
-      return !t.predecessors || t.predecessors.length === 0
-    })
-    // 如果没有根节点（所有节点都有前置，理论上不会发生），用分量中最小 id
-    const keys =
-      roots.length > 0
-        ? roots.map((id) => [startDayMap.get(id) ?? 0, id] as [number, number])
-        : [[0, Math.min(...comp)] as [number, number]]
-    const minKey = keys.reduce((best, cur) =>
-      cur[0] < best[0] || (cur[0] === best[0] && cur[1] < best[1]) ? cur : best,
-    )
-    return { comp, sortKey: minKey }
-  })
-
-  componentSortKeys.sort((a, b) => {
-    if (a.sortKey[0] !== b.sortKey[0]) return a.sortKey[0] - b.sortKey[0]
-    return a.sortKey[1] - b.sortKey[1]
-  })
-
-  for (const { comp } of componentSortKeys) {
-    // 找分量中的根节点
-    const roots = comp.filter((id) => {
-      const t = taskMap.get(id)!
-      return !t.predecessors || t.predecessors.length === 0
-    })
-    // 根节点按 (startDay, id) 排序
-    roots.sort((a, b) => {
-      const sa = startDayMap.get(a) ?? 0
-      const sb = startDayMap.get(b) ?? 0
-      if (sa !== sb) return sa - sb
-      return a - b
-    })
-
-    // DFS 拓扑排序：后序反转
-    const topoOrder: number[] = []
-    const dfsVisited = new Set<number>()
-
-    const dfsTopo = (id: number) => {
-      if (dfsVisited.has(id)) return
-      dfsVisited.add(id)
-      // 后继按 (startDay, id) 升序遍历，确保 DFS 深入顺序确定性
-      const succIds = (successors.get(id) ?? [])
-        .filter((s) => comp.includes(s))
-        .sort((a, b) => {
-          const sa = startDayMap.get(a) ?? 0
-          const sb = startDayMap.get(b) ?? 0
-          if (sa !== sb) return sa - sb
-          return a - b
-        })
-      for (const s of succIds) {
-        dfsTopo(s)
-      }
-      topoOrder.push(id)
+  const done = new Set<number>()
+  while (ready.length > 0) {
+    ready.sort((a, b) => (priority.get(a) ?? 0) - (priority.get(b) ?? 0))
+    const id = ready.shift()!
+    done.add(id)
+    result.push(taskMap.get(id)!)
+    for (const succ of successors.get(id) ?? []) {
+      const left = (indegree.get(succ) ?? 0) - 1
+      indegree.set(succ, left)
+      if (left === 0) ready.push(succ)
     }
+  }
 
-    // 从每个根节点开始 DFS
-    for (const rootId of roots) {
-      dfsTopo(rootId)
-    }
-    // 处理分量中没有根的节点（理论上不应出现）
-    for (const id of comp) {
-      if (!dfsVisited.has(id)) {
-        dfsTopo(id)
-      }
-    }
-
-    // 后序反转 → 前置在前
-    const reversed = topoOrder.reverse()
-    for (const id of reversed) {
-      result.push(taskMap.get(id)!)
-    }
+  // 依赖成环时兜底：按先序优先级补齐，避免丢工序
+  if (result.length < tasks.length) {
+    const rest = tasks.filter((t) => !done.has(t.id)).map((t) => t.id)
+    rest.sort((a, b) => (priority.get(a) ?? 0) - (priority.get(b) ?? 0))
+    for (const id of rest) result.push(taskMap.get(id)!)
   }
 
   return result
 }
+

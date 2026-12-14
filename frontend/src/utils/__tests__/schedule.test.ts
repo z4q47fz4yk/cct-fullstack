@@ -167,6 +167,24 @@ describe('sortTasksForGantt', () => {
     expect(deStart).toBeGreaterThan(0)
   })
 
+  it('orders sibling branches by start time', () => {
+    const a = makeTask(1, 'A', 2)
+    const late = makeTask(2, 'B', 1, [makePred(1, 'A', 'SS', 10)])
+    const early = makeTask(3, 'C', 1, [makePred(1, 'A', 'SS', 3)])
+
+    expect(getIds(sortTasksForGantt([a, late, early]))).toEqual([1, 3, 2])
+  })
+
+  it('walks one branch to its end before starting the next', () => {
+    const a = makeTask(1, 'A', 2)
+    const b = makeTask(2, 'B', 3, [makePred(1, 'A')])
+    const c = makeTask(3, 'C', 1, [makePred(2, 'B')])
+    const d = makeTask(4, 'D', 2, [makePred(1, 'A', 'SS', 10)])
+    const e = makeTask(5, 'E', 1, [makePred(4, 'D')])
+
+    expect(getIds(sortTasksForGantt([a, b, c, d, e]))).toEqual([1, 2, 3, 4, 5])
+  })
+
   it('handles diamond: A→B→D, A→C→D', () => {
     const a = makeTask(1, 'A', 2)
     const b = makeTask(2, 'B', 3, [makePred(1, 'A')])

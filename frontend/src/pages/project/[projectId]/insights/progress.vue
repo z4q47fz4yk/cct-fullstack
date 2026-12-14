@@ -25,6 +25,7 @@ import type {
   WeatherDatum,
 } from '@/composables/useProgressPlotFigure'
 import { useInsightsStore } from '@/stores/insights'
+import { sortTasksForGantt } from '@/utils/schedule'
 import { useProjectContext } from '@/composables/useProjectContext'
 import { useProjectApi } from '@/composables/useProjectApi'
 import { usePlanApi } from '@/composables/usePlanApi'
@@ -97,7 +98,7 @@ const taskRows = computed(() => {
     }
   }[] = []
   const tlMap = new Map((progressTimeline.value?.items ?? []).map((s) => [s.taskId, s]))
-  for (const t of store.tasks) {
+  for (const t of sortTasksForGantt(store.tasks)) {
     seen.add(t.id)
     const tl = tlMap.get(t.id)
     rows.push({
