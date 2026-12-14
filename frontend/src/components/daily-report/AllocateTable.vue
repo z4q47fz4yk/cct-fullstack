@@ -77,6 +77,27 @@ function itemSource(resourceName: string): 'MANUAL' | 'MODEL' {
   return guessed[resourceName] === allocated[resourceName] ? 'MODEL' : 'MANUAL'
 }
 
+/** 已分配数量大于 0 时才有来源可言，0 行不显示徽标 */
+function rowSource(resourceName: string): 'MANUAL' | 'MODEL' | null {
+  if (!taskId.value) return null
+  const quantity = allocatedQuantity.value[resourceName] ?? 0
+  if (!(quantity > 0)) return null
+  return itemSource(resourceName)
+}
+
+/** 模型给出的归属比例（0-1），没有猜测结果时返回 null */
+function itemWeight(resourceName: string): number | null {
+  if (!taskId.value) return null
+  const weight = store.guessedWeights.get(taskId.value)?.[resourceName]
+  return weight ?? null
+}
+
+function fmtWeight(resourceName: string): string {
+  const weight = itemWeight(resourceName)
+  if (weight == null) return '—'
+  return `${(weight * 100).toFixed(1)}%`
+}
+
 function validateQuantity(resourceName: string, value: number): boolean {
   const item = resourceItems.value.find((i) => i.resourceName === resourceName)
   if (!item) return true
@@ -132,6 +153,7 @@ defineEmits<{
           <tr>
             <th>资源名称</th>
             <th class="table-num">分配量</th>
+            <th class="table-num w-20">权重</th>
             <th class="w-[120px]">操作</th>
           </tr>
         </thead>
@@ -144,9 +166,14 @@ defineEmits<{
                   {{ item.cargo }}
                 </span>
                 <span
-                  v-if="itemSource(item.resourceName) === 'MODEL'"
+                  v-if="rowSource(item.resourceName) === 'MODEL'"
                   class="badge badge-sm badge-secondary whitespace-nowrap"
                   >模型</span
+                >
+                <span
+                  v-else-if="rowSource(item.resourceName) === 'MANUAL'"
+                  class="badge badge-sm badge-neutral whitespace-nowrap"
+                  >人工</span
                 >
               </div>
             </td>
@@ -181,6 +208,7 @@ defineEmits<{
                 </span>
               </div>
             </td>
+            <td class="table-num text-fg-muted">{{ fmtWeight(item.resourceName) }}</td>
             <td>
               <div class="flex items-center gap-3">
                 <button

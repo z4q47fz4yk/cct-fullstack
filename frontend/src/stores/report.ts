@@ -15,6 +15,17 @@ type Phase = 'PENDING' | 'MAPPING' | 'ALLOCATING' | 'COMPLETED'
 /** 分配值来源：模型猜测回填后未改动 → MODEL；人工改动过 → MANUAL */
 type AllocationSource = 'MANUAL' | 'MODEL'
 
+/** 一次猜测使用的估计方式与诊断信息（持久化，刷新后可恢复展示） */
+export interface GuessInfo {
+  strategy: string
+  warnings: string[]
+  profileId: number | null
+}
+
+function emptyGuessInfo(): GuessInfo {
+  return { strategy: '', warnings: [], profileId: null }
+}
+
 export const useDailyReportStoreV2 = defineStore('report', () => {
   const { currentProjectId } = useProjectContext()
 
@@ -98,6 +109,11 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     'report:guessed-quantities',
     new Map() as Map<number, Record<string, number>>,
   )
+  // 3.1.2 模型猜测的归属比例 Map<task_id, resource_name, weight>，用于展示可信程度
+  const guessedWeights = useProjectStorage(
+    'report:guessed-weights',
+    new Map() as Map<number, Record<string, number>>,
+  )
   // 3.2 展平的资源使用（运输类条目透传 cargo，须与确认映射一致）
   const resourceUsages = computed<AllocationCreateItem[]>(() => {
     const cargoByName = new Map<string, string | null>()
@@ -126,11 +142,7 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
   })
   // 3.2.1 自动猜测：按强度档案把每条确认总量分摊到工序
   const guessAllocationMute = useMutation(guessBatchAllocationMutation())
-  const guessInfo = ref<{
-    strategy: string
-    warnings: string[]
-    profileId: number | null
-  } | null>(null)
+  const guessInfo = useProjectStorage<GuessInfo>('report:guess-info', emptyGuessInfo())
   async function guessAllocation() {
     const resp = await guessAllocationMute.mutateAsync({
       path: { project_id: currentProjectId.value!, batch_id: batchId.value },
@@ -138,6 +150,7 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     // 回填分配表：覆盖既有分配（模型结果可整批重算，人工行会被旧值对比覆盖）
     allocatedResourceQuantities.value.clear()
     guessedQuantities.value.clear()
+    guessedWeights.value.clear()
     for (const item of resp.items) {
       if (!allocatedResourceQuantities.value.has(item.taskId)) {
         allocatedResourceQuantities.value.set(item.taskId, {})
@@ -145,8 +158,12 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
       if (!guessedQuantities.value.has(item.taskId)) {
         guessedQuantities.value.set(item.taskId, {})
       }
+      if (!guessedWeights.value.has(item.taskId)) {
+        guessedWeights.value.set(item.taskId, {})
+      }
       allocatedResourceQuantities.value.get(item.taskId)![item.resourceName] = item.quantity
       guessedQuantities.value.get(item.taskId)![item.resourceName] = item.quantity
+      guessedWeights.value.get(item.taskId)![item.resourceName] = item.weight
     }
     guessInfo.value = {
       strategy: resp.strategy,
@@ -189,7 +206,8 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     mappingChanges.value = []
     allocatedResourceQuantities.value.clear()
     guessedQuantities.value.clear()
-    guessInfo.value = null
+    guessedWeights.value.clear()
+    guessInfo.value = emptyGuessInfo()
     error.value = ''
     currentPhase.value = 'PENDING'
   }
@@ -212,6 +230,7 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     confirmMapping,
     allocatedResourceQuantities,
     guessedQuantities,
+    guessedWeights,
     guessInfo,
     guessAllocation,
     resourceUsages,

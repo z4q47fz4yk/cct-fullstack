@@ -82,6 +82,18 @@ const reportStore = useDailyReportStoreV2()
 const hasPendingReportBatch = computed(
   () => !!reportStore.batchId && reportStore.resourceUsages.length > 0,
 )
+/** 本批被跳过的资源条数（未匹配或人工忽略），提交前需显式确认 */
+const skippedCount = computed(
+  () => reportStore.mappingDecision.filter((item) => item.action === 'SKIP').length,
+)
+/** 「我确认跳过未匹配资源」勾选；换批次时重置 */
+const skipAcknowledged = ref(false)
+watch(
+  () => reportStore.batchId,
+  () => {
+    skipAcknowledged.value = false
+  },
+)
 
 // ─── 左侧施工工序树：项目 → 区块（默认收起） → 工序 ──────────
 const { tasks: scheduleTasks } = useScheduleApi()
@@ -338,6 +350,22 @@ async function handleCompleteDay() {
     notifyError({ title: '没有可提交的内容', description: '请先导入日报补充待提交批次' })
     return
   }
+  // 后端只允许 ALLOCATING 阶段提交；未完成分配时提前给出可操作提示，
+  // 避免直接把 400 抛给用户（例如只解析未分配就切回本页）。
+  if (reportStore.currentPhase !== 'ALLOCATING') {
+    notifyError({
+      title: '日报批次尚未完成分配',
+      description: '请在「日报 → 分配工序」完成资源分配后，再回到本页计算',
+    })
+    return
+  }
+  if (skippedCount.value > 0 && !skipAcknowledged.value) {
+    notifyError({
+      title: '请先确认跳过项',
+      description: `本批有 ${skippedCount.value} 项未匹配资源不会写入，请勾选确认后再计算`,
+    })
+    return
+  }
 
   submitting.value = true
   try {
@@ -591,11 +619,20 @@ async function handleCompleteDay() {
       <span class="text-xs text-fg-muted whitespace-nowrap">
         上次计算时间：<span class="font-num text-fg-subtle">{{ lastCalcText }}</span>
       </span>
-      <button class="btn btn-primary gap-1 px-6" @click="handleCompleteDay">
-        <span v-if="submitting" class="loading loading-spinner loading-xs"></span>
-        <span v-else class="material-symbols-outlined icon-xs">calculate</span>
-        <span>{{ submitting ? '计算中...' : '计算' }}</span>
-      </button>
+      <div class="flex items-center gap-3">
+        <label
+          v-if="skippedCount > 0"
+          class="flex items-center gap-1.5 text-xs text-fg-muted whitespace-nowrap"
+        >
+          <input v-model="skipAcknowledged" type="checkbox" class="checkbox checkbox-xs" />
+          <span>确认跳过 {{ skippedCount }} 项未匹配资源</span>
+        </label>
+        <button class="btn btn-primary gap-1 px-6" @click="handleCompleteDay">
+          <span v-if="submitting" class="loading loading-spinner loading-xs"></span>
+          <span v-else class="material-symbols-outlined icon-xs">calculate</span>
+          <span>{{ submitting ? '计算中...' : '计算' }}</span>
+        </button>
+      </div>
     </div>
   </div>
 
