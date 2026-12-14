@@ -1,4 +1,5 @@
 """Resource usage service layer."""
+from typing import TYPE_CHECKING
 
 from sqlmodel import col, desc, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -6,6 +7,7 @@ from sqlmodel.sql.expression import SelectOfScalar
 
 from src.models.resource import Resource, ResourceCategory
 from src.models.resource_usage import ManualSubmissionBatch, TaskResourceUsage
+from src.models.tag import Tag, UsageTag
 from src.models.task import Task
 from src.schemas.resource_usage import (
     ManualSubmissionBatchResp,
@@ -14,8 +16,12 @@ from src.schemas.resource_usage import (
     ResourceUsageFilter,
     ResourceUsageUpdate,
 )
+from src.schemas.tag import TagResp
 from src.services.task_code import TaskCodeService
 from src.utils.query import project_count_filter, project_filter
+
+if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
 
 
 async def _fetch_manual_batches(
@@ -111,9 +117,7 @@ class ResourceUsageService:
     ) -> tuple[dict[int, Task], dict[str, Task]]:
         """加载项目内工序，供批量创建时按 ID / 名称 / 编码快速匹配。"""
         rows = (
-            await self.session.exec(
-                project_filter(select(Task), Task, self.project_id)
-            )
+            await self.session.exec(project_filter(select(Task), Task, self.project_id))
         ).all()
         by_id = {t.id: t for t in rows if t.id is not None}
         by_label: dict[str, Task] = {}
@@ -215,64 +219,46 @@ class ResourceUsageService:
         )
         return (await self.session.exec(stmt)).first()
 
+    def _usage_filter_conditions(
+        self, filters: ResourceUsageFilter
+    ) -> list[ColumnElement[bool]]:
+        """把列表筛选条件展开为 SQLModel 表达式，供列表/计数/标签查询共用。"""
+        conditions: list[ColumnElement[bool]] = []
+        if filters.resource_ids:
+            conditions.append(
+                col(TaskResourceUsage.resource_id).in_(filters.resource_ids)
+            )
+        if filters.task_ids:
+            conditions.append(col(TaskResourceUsage.task_id).in_(filters.task_ids))
+        if filters.batch_id is not None:
+            conditions.append(col(TaskResourceUsage.batch_id) == filters.batch_id)
+        if filters.manual_batch_id is not None:
+            conditions.append(
+                col(TaskResourceUsage.manual_batch_id) == filters.manual_batch_id
+            )
+        if filters.from_date is not None:
+            conditions.append(col(TaskResourceUsage.usage_date) >= filters.from_date)
+        if filters.to_date is not None:
+            conditions.append(col(TaskResourceUsage.usage_date) <= filters.to_date)
+        if filters.usage_type is not None:
+            conditions.append(col(TaskResourceUsage.usage_type) == filters.usage_type)
+        return conditions
+
     async def get_list(
         self, filters: ResourceUsageFilter
     ) -> tuple[list[TaskResourceUsage], int]:
         """按过滤条件返回全部资源使用记录（不分页，最新在前）与其总数。"""
+        conditions = self._usage_filter_conditions(filters)
         stmt = project_filter(
-            select(TaskResourceUsage), TaskResourceUsage, self.project_id
-        )
-        stmt_count: SelectOfScalar[int] = project_count_filter(
-            select(func.count()).select_from(TaskResourceUsage),
+            select(TaskResourceUsage).where(*conditions),
             TaskResourceUsage,
             self.project_id,
         )
-
-        if filters.resource_ids:
-            stmt = stmt.where(
-                col(TaskResourceUsage.resource_id).in_(filters.resource_ids)
-            )
-            stmt_count = stmt_count.where(
-                col(TaskResourceUsage.resource_id).in_(filters.resource_ids)
-            )
-
-        if filters.task_ids:
-            stmt = stmt.where(col(TaskResourceUsage.task_id).in_(filters.task_ids))
-            stmt_count = stmt_count.where(
-                col(TaskResourceUsage.task_id).in_(filters.task_ids)
-            )
-
-        if filters.batch_id is not None:
-            stmt = stmt.where(col(TaskResourceUsage.batch_id) == filters.batch_id)
-            stmt_count = stmt_count.where(
-                col(TaskResourceUsage.batch_id) == filters.batch_id
-            )
-
-        if filters.manual_batch_id is not None:
-            stmt = stmt.where(
-                col(TaskResourceUsage.manual_batch_id) == filters.manual_batch_id
-            )
-            stmt_count = stmt_count.where(
-                col(TaskResourceUsage.manual_batch_id) == filters.manual_batch_id
-            )
-
-        if filters.from_date is not None:
-            stmt = stmt.where(col(TaskResourceUsage.usage_date) >= filters.from_date)
-            stmt_count = stmt_count.where(
-                col(TaskResourceUsage.usage_date) >= filters.from_date
-            )
-
-        if filters.to_date is not None:
-            stmt = stmt.where(col(TaskResourceUsage.usage_date) <= filters.to_date)
-            stmt_count = stmt_count.where(
-                col(TaskResourceUsage.usage_date) <= filters.to_date
-            )
-
-        if filters.usage_type is not None:
-            stmt = stmt.where(TaskResourceUsage.usage_type == filters.usage_type)
-            stmt_count = stmt_count.where(
-                TaskResourceUsage.usage_type == filters.usage_type
-            )
+        stmt_count: SelectOfScalar[int] = project_count_filter(
+            select(func.count()).select_from(TaskResourceUsage).where(*conditions),
+            TaskResourceUsage,
+            self.project_id,
+        )
 
         # 稳定排序：最新记录在前
         stmt = stmt.order_by(desc(TaskResourceUsage.id))
@@ -281,6 +267,33 @@ class ResourceUsageService:
         count = (await self.session.exec(stmt_count)).one()
 
         return list(items), count
+
+    async def get_usage_tags(
+        self, filters: ResourceUsageFilter
+    ) -> dict[int, list[TagResp]]:
+        """按列表筛选条件批量预取用量直接标签，避免把 ID 列表作为绑定参数。"""
+        stmt = (
+            select(Tag, UsageTag.usage_id)
+            .join(UsageTag, col(UsageTag.tag_id) == col(Tag.id))
+            .join(
+                TaskResourceUsage,
+                col(UsageTag.usage_id) == col(TaskResourceUsage.id),
+            )
+            .where(
+                col(UsageTag.project_id) == self.project_id,
+                col(TaskResourceUsage.project_id) == self.project_id,
+                *self._usage_filter_conditions(filters),
+            )
+            .order_by(col(Tag.id).asc())
+        )
+        rows = (await self.session.exec(stmt)).all()
+        tags_by_usage: dict[int, list[TagResp]] = {}
+        for tag, usage_id in rows:
+            if usage_id is not None:
+                tags_by_usage.setdefault(usage_id, []).append(
+                    TagResp.model_validate(tag)
+                )
+        return tags_by_usage
 
     async def update(
         self, id: int, data: ResourceUsageUpdate

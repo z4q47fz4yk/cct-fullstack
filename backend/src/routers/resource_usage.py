@@ -6,13 +6,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import SQLModel, col, select
+from sqlmodel import SQLModel, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.dependencies.public.project import CurrentProject
 from src.dependencies.public.session import get_db_session
 from src.models.resource_usage import TaskResourceUsage, UsageType
-from src.models.tag import Tag, UsageTag
 from src.schemas.public.pagination import ListResp
 from src.schemas.resource_usage import (
     ManualSubmissionBatchResp,
@@ -23,7 +22,6 @@ from src.schemas.resource_usage import (
     ResourceUsageUpdate,
     ResourceUsageWithTagsResp,
 )
-from src.schemas.tag import TagResp
 from src.services.resource_usage import ResourceUsageService
 from src.utils.db_errors import is_foreign_key_violation, is_unique_violation
 from src.utils.query import project_filter
@@ -176,26 +174,7 @@ async def list_resource_usages_endpoint(
             total=total,
         )
 
-    # 批量预取整页用量记录的直接标签（单次查询，避免 N+1）
-    usage_ids = [u.id for u in items_list if u.id is not None]
-    tags_by_usage: dict[int, list[TagResp]] = {}
-    if usage_ids:
-        tag_rows = (
-            await session.exec(
-                select(Tag, UsageTag.usage_id)
-                .join(UsageTag, col(UsageTag.tag_id) == col(Tag.id))
-                .where(
-                    UsageTag.project_id == project.id,
-                    col(UsageTag.usage_id).in_(usage_ids),
-                )
-                .order_by(col(Tag.id).asc())
-            )
-        ).all()
-        for tag, usage_id in tag_rows:
-            if usage_id is not None:
-                tags_by_usage.setdefault(usage_id, []).append(
-                    TagResp.model_validate(tag)
-                )
+    tags_by_usage = await service.get_usage_tags(filters)
 
     return ListResp[ResourceUsageWithTagsResp](
         items=[
