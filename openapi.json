@@ -17876,14 +17876,14 @@
                 "items": {
                   "type": "integer"
                 },
-                "type": "array"
+                "type": "array",
+                "description": "验收窗口日（项目第几天，严格递增）；空/null 表示普通工序；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Windowdays",
-            "description": "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
+            "title": "Windowdays"
           }
         },
         "type": "object",
@@ -18298,14 +18298,14 @@
                 "items": {
                   "type": "integer"
                 },
-                "type": "array"
+                "type": "array",
+                "description": "验收窗口日（项目第几天，严格递增）；空/null 表示普通工序；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Windowdays",
-            "description": "验收窗口日（项目第几天）；空表示普通工序"
+            "title": "Windowdays"
           },
           "predecessors": {
             "items": {
@@ -18532,14 +18532,14 @@
                 "items": {
                   "type": "integer"
                 },
-                "type": "array"
+                "type": "array",
+                "description": "验收窗口日（项目第几天，严格递增）；空/null 表示普通工序；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Windowdays",
-            "description": "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移。传 null 清除"
+            "title": "Windowdays"
           }
         },
         "type": "object",
@@ -18630,14 +18630,14 @@
                 "items": {
                   "type": "integer"
                 },
-                "type": "array"
+                "type": "array",
+                "description": "验收窗口日（项目第几天，严格递增）；空/null 表示普通工序；设置后工序开始时间取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Windowdays",
-            "description": "验收窗口日（项目第几天）；空表示普通工序"
+            "title": "Windowdays"
           },
           "predecessors": {
             "items": {

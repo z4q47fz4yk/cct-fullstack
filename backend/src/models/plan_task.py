@@ -51,6 +51,9 @@ class PlanTask(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
         sa_column_kwargs={"server_default": "0"},
         description="排序号（越小越靠前）",
     )
+    window_days: TaskBaseFields.WindowDays | None = Field(
+        default=None, sa_type=sa.JSON, nullable=True
+    )
 
     building_id: int | None = Field(
         default=None,
@@ -102,9 +105,7 @@ class PlanTaskBlock(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
         sa.UniqueConstraint(
             "project_id", "task_id", "block_id", name="uix_plan_task_block"
         ),
-        sa.Index(
-            "ix_plan_task_block_block_task", "project_id", "block_id", "task_id"
-        ),
+        sa.Index("ix_plan_task_block_block_task", "project_id", "block_id", "task_id"),
     )
 
     id: int | None = Field(
@@ -134,9 +135,7 @@ class PlanTaskTag(TagLinkBase, table=True):
         sa.UniqueConstraint(
             "project_id", "task_id", "tag_id", name="uix_plan_task_tag"
         ),
-        sa.Index(
-            "ix_plan_task_tag_tag_task", "project_id", "tag_id", "task_id"
-        ),
+        sa.Index("ix_plan_task_tag_tag_task", "project_id", "tag_id", "task_id"),
     )
 
     id: int | None = Field(

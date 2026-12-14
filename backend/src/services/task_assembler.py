@@ -60,7 +60,7 @@ class TaskAssembler:
             "sortOrder": task.sort_order,
             "blockIds": list(block_ids or []),
             "buildingId": task.building_id,
-            # 验收窗口是实际工序可选能力（计划工序表暂无该列），按能力探测读取
+            # 验收窗口为可选能力，按能力探测读取（实际工序与计划工序均已支持）
             "windowDays": getattr(task, "window_days", None),
             "createdAt": task.created_at,
             "updatedAt": task.updated_at,

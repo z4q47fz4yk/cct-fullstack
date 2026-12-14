@@ -69,14 +69,27 @@ class TaskBaseFields:
         float, Field(ge=0.5, multiple_of=0.5, description="工期（天），最小0.5天")
     ]
     Code = Annotated[
-        str, Field(min_length=1, max_length=20, description="工序编码（自定义，如 TC-001）")
+        str,
+        Field(min_length=1, max_length=20, description="工序编码（自定义，如 TC-001）"),
     ]
     SortOrder = Annotated[int, Field(description="排序号（越小越靠前）")]
     Description = Annotated[str, Field(max_length=500, description="任务详细描述")]
     Category = Annotated[
-        str, Field(max_length=50, description="任务类别（自由文本，如：土建、安装、装饰）")
+        str,
+        Field(max_length=50, description="任务类别（自由文本，如：土建、安装、装饰）"),
     ]
     Completed = Annotated[float, Field(ge=0.0, le=1.0, description="完成度 0-1")]
+    # 实际工序与计划工序共用的验收窗口定义；nullability/default 由各使用处补充
+    WindowDays = Annotated[
+        list[int],
+        Field(
+            description=(
+                "验收窗口日（项目第几天，严格递增）；空/null 表示普通工序；"
+                "设置后工序开始时间取依赖推导结果之后的首个窗口日，"
+                "且不参与加速与开始偏移"
+            )
+        ),
+    ]
 
 
 class TaskBase(CamelCaseRespMixin):
@@ -101,13 +114,7 @@ class TaskCreate(TaskBase):
         default=None, description="关联区块ID列表（可多选）"
     )
     building_id: int | None = Field(default=None, description="关联楼栋ID（可选）")
-    window_days: list[int] | None = Field(
-        default=None,
-        description=(
-            "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖"
-            "推导结果之后的首个窗口日，且不参与加速与开始偏移"
-        ),
-    )
+    window_days: TaskBaseFields.WindowDays | None = Field(default=None)
 
     @field_validator("code")
     @classmethod
@@ -154,13 +161,7 @@ class TaskUpdate(CamelCaseRespMixin):
     building_id: int | None = Field(
         default=None, description="关联楼栋ID（null 解除关联）"
     )
-    window_days: list[int] | None = Field(
-        default=None,
-        description=(
-            "验收窗口日（项目第几天，严格递增）；设置后工序开始时间取依赖"
-            "推导结果之后的首个窗口日，且不参与加速与开始偏移。传 null 清除"
-        ),
-    )
+    window_days: TaskBaseFields.WindowDays | None = Field(default=None)
 
     @field_validator(
         "code", "name", "duration", "category", "completed", "sort_order", mode="before"
@@ -213,13 +214,9 @@ class TaskResp(TaskBase, TimeStampRespMixin):
     category: str = Field(description="任务类别")
     completed: float = Field(description="完成度 0-1")
     sort_order: int = Field(description="排序号（越小越靠前）")
-    block_ids: list[int] = Field(
-        default_factory=list, description="关联区块ID列表"
-    )
+    block_ids: list[int] = Field(default_factory=list, description="关联区块ID列表")
     building_id: int | None = Field(description="关联楼栋ID（未关联为 null）")
-    window_days: list[int] | None = Field(
-        default=None, description="验收窗口日（项目第几天）；空表示普通工序"
-    )
+    window_days: TaskBaseFields.WindowDays | None = Field(default=None)
 
     predecessors: list[TaskDependencyInfo] = Field(description="前置任务依赖列表")
 

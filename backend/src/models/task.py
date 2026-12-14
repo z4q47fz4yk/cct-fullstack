@@ -60,13 +60,8 @@ class Task(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
         description="关联楼栋ID",
     )
 
-    window_days: list[int] | None = Field(
-        default=None,
-        sa_column=sa.Column("window_days", sa.JSON, nullable=True),
-        description=(
-            "验收窗口日（项目第几天，严格递增）；设置后该工序的开始时间"
-            "取依赖推导结果之后的首个窗口日，且不参与加速与开始偏移"
-        ),
+    window_days: TaskBaseFields.WindowDays | None = Field(
+        default=None, sa_type=sa.JSON, nullable=True
     )
 
 
@@ -109,9 +104,7 @@ class TaskBlock(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
 
     __tablename__ = "task_block"  # pyright: ignore[reportAssignmentType]
     __table_args__ = (
-        sa.UniqueConstraint(
-            "project_id", "task_id", "block_id", name="uix_task_block"
-        ),
+        sa.UniqueConstraint("project_id", "task_id", "block_id", name="uix_task_block"),
         sa.Index("ix_task_block_block_task", "project_id", "block_id", "task_id"),
     )
 

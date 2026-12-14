@@ -52,6 +52,41 @@ const tagOptions = computed(() =>
 )
 const checkedTagIds = ref<Array<number | string>>([])
 
+// 验收窗口：不参与多目标优化、由外部日历决定的工序（如验收）
+const windowEnabled = ref(false)
+const windowDayRows = ref<Array<number | null>>([])
+
+function addWindowRow() {
+  windowDayRows.value.push(null)
+}
+
+function removeWindowRow(index: number) {
+  windowDayRows.value.splice(index, 1)
+}
+
+// 勾选后至少保留一行输入框
+watch(windowEnabled, (enabled) => {
+  if (enabled && windowDayRows.value.length === 0) addWindowRow()
+})
+
+function setWindowDay(index: number, event: Event) {
+  const raw = (event.target as HTMLInputElement).value
+  windowDayRows.value[index] = raw === '' ? null : Number(raw)
+}
+
+function isValidWindowDay(day: number | null): day is number {
+  return typeof day === 'number' && Number.isInteger(day) && day >= 1
+}
+
+const windowInvalid = computed(() => {
+  if (!windowEnabled.value) return false
+  return windowDayRows.value.length === 0 || !windowDayRows.value.every(isValidWindowDay)
+})
+
+function normalizedWindowDays(): number[] {
+  return [...new Set(windowDayRows.value.filter(isValidWindowDay))].sort((a, b) => a - b)
+}
+
 // 选择 schema
 const validationSchema = computed(() => (mode === 'create' ? vTaskCreate : vTaskUpdate))
 
@@ -89,6 +124,11 @@ watch(
         ...data,
         blockIds: [...(data.blockIds ?? [])],
       })
+      windowEnabled.value = (data.windowDays?.length ?? 0) > 0
+      windowDayRows.value = data.windowDays?.length ? [...data.windowDays] : []
+    } else {
+      windowEnabled.value = false
+      windowDayRows.value = []
     }
   },
   { immediate: true },
@@ -96,6 +136,7 @@ watch(
 
 // 提交处理
 const onSubmit = handleSubmit((values) => {
+  if (windowInvalid.value) return
   const normalizedBlockIds = (values.blockIds ?? []).map(Number)
   if (mode === 'edit' && initialData) {
     // 只发送变化的字段
@@ -116,6 +157,13 @@ const onSubmit = handleSubmit((values) => {
     if (JSON.stringify(prevBlocks) !== JSON.stringify(nextBlocks)) {
       updateData.blockIds = normalizedBlockIds
     }
+    const prevWindowDays = initialData.windowDays?.length
+      ? [...initialData.windowDays].sort((a, b) => a - b)
+      : null
+    const nextWindowDays = windowEnabled.value ? normalizedWindowDays() : null
+    if (JSON.stringify(prevWindowDays) !== JSON.stringify(nextWindowDays)) {
+      updateData.windowDays = nextWindowDays
+    }
     emit('submit', updateData, checkedTagIds.value.map(Number))
   } else {
     emit(
@@ -125,6 +173,7 @@ const onSubmit = handleSubmit((values) => {
         category: values.category ?? '',
         buildingId: values.buildingId ?? null,
         blockIds: normalizedBlockIds,
+        windowDays: windowEnabled.value ? normalizedWindowDays() : null,
       } as TaskCreate,
       checkedTagIds.value.map(Number),
     )
@@ -290,6 +339,70 @@ function handleCancel() {
       </fieldset>
     </div>
 
+    <!-- 验收窗口：不参与多目标优化、由外部日历决定的工序 -->
+    <fieldset class="fieldset rounded-field border border-base-content/10 p-3">
+      <label class="fieldset-label flex items-center gap-2 cursor-pointer select-none">
+        <input
+          v-model="windowEnabled"
+          type="checkbox"
+          class="checkbox checkbox-sm"
+          :disabled="isSubmitting"
+        />
+        <span class="material-symbols-outlined icon-sm text-info">event_upcoming</span>
+        不参与多目标优化，由外部决定的工序，比如验收
+      </label>
+
+      <template v-if="windowEnabled">
+        <div class="mt-2 space-y-2">
+          <div v-for="(day, index) in windowDayRows" :key="index" class="flex items-end gap-2">
+            <div class="fieldset flex-1">
+              <label class="fieldset-label">验收窗口日（项目第几天）</label>
+              <label class="input flex items-center gap-2">
+                <span class="material-symbols-outlined icon-sm text-info/70">event</span>
+                <input
+                  :value="day ?? ''"
+                  :disabled="isSubmitting"
+                  class="w-full bg-transparent outline-none"
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="如 400"
+                  @input="setWindowDay(index, $event)"
+                />
+                <span>天</span>
+              </label>
+            </div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              :disabled="isSubmitting"
+              aria-label="删除该窗口日"
+              @click="removeWindowRow(index)"
+            >
+              <span class="material-symbols-outlined icon-sm">delete</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            :disabled="isSubmitting"
+            @click="addWindowRow"
+          >
+            <span class="material-symbols-outlined icon-sm">add</span>
+            添加窗口日
+          </button>
+
+          <p class="text-xs text-fg-muted">
+            多个窗口按从早到晚录入：开始时间取依赖推导后首个不早于它的窗口日，且该工序不参与加速与开始偏移。
+          </p>
+          <p v-if="windowInvalid" class="text-xs text-error" role="alert">
+            请至少填写一个 ≥1 的整数窗口日
+          </p>
+        </div>
+      </template>
+    </fieldset>
+
     <!-- 错误提示 -->
     <div v-if="error" class="alert alert-error alert-sm">
       <span class="material-symbols-outlined icon-sm">error</span>
@@ -301,7 +414,11 @@ function handleCancel() {
       <button :disabled="isSubmitting" class="btn btn-ghost" type="button" @click="handleCancel">
         取消
       </button>
-      <button :disabled="isSubmitting || !meta.valid" class="btn btn-primary" type="submit">
+      <button
+        :disabled="isSubmitting || !meta.valid || windowInvalid"
+        class="btn btn-primary"
+        type="submit"
+      >
         <span v-if="isSubmitting" class="loading loading-spinner loading-xs"></span>
         <span>{{ mode === 'edit' ? '保存' : '创建' }}</span>
       </button>

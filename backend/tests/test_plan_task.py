@@ -5,7 +5,6 @@ import pytest
 from httpx2 import AsyncClient
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.models.plan_task import PlanTask
 from src.models.tag import Tag
 from src.models.task import Task
 
@@ -95,6 +94,70 @@ async def test_plan_task_isolated_from_actual_task(
     assert (await client.get(f"/projects/{PID}/plan-task/{plan_id}")).status_code == 404
 
 
+async def test_plan_task_window_days(client: AsyncClient):
+    """计划工序支持验收窗口：创建回显、列表返回、更新为 null 清除。"""
+    resp = await client.post(
+        f"/projects/{PID}/plan-task",
+        json={
+            "code": "PC-WIN",
+            "name": "计划验收",
+            "duration": 2.0,
+            "window_days": [400, 574],
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["windowDays"] == [400, 574]
+    tid = data["id"]
+
+    listed = (await client.get(f"/projects/{PID}/plan-task")).json()["items"]
+    assert next(t for t in listed if t["id"] == tid)["windowDays"] == [400, 574]
+
+    # 更新窗口
+    upd = await client.put(
+        f"/projects/{PID}/plan-task/{tid}", json={"window_days": [574]}
+    )
+    assert upd.status_code == 200
+    assert upd.json()["windowDays"] == [574]
+
+    # 显式 null 清除（空数组非法）
+    cleared = await client.put(
+        f"/projects/{PID}/plan-task/{tid}", json={"window_days": None}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["windowDays"] is None
+
+    bad_windows = ([], [0], [574, 400], [400, 400])
+    for index, bad in enumerate(bad_windows):
+        bad_resp = await client.post(
+            f"/projects/{PID}/plan-task",
+            json={
+                "code": f"PC-WIN-BAD-{index}",
+                "name": "非法窗口",
+                "duration": 1.0,
+                "window_days": bad,
+            },
+        )
+        assert bad_resp.status_code == 422
+
+
+async def test_plan_task_window_affects_stats(client: AsyncClient):
+    """计划统计的关键路径工期按窗口日取整。"""
+    resp = await client.post(
+        f"/projects/{PID}/plan-task",
+        json={
+            "code": "PC-WIN-STAT",
+            "name": "窗口统计",
+            "duration": 2.0,
+            "window_days": [10],
+        },
+    )
+    assert resp.status_code == 201
+
+    stats = (await client.get(f"/projects/{PID}/plan-task/stats")).json()
+    assert stats["criticalDuration"] == 12.0
+
+
 async def test_update_and_delete_plan_task(client: AsyncClient):
     create_resp = await client.post(
         f"/projects/{PID}/plan-task",
@@ -165,7 +228,9 @@ async def test_plan_task_dependencies_and_stats(client: AsyncClient):
     assert stats["criticalDuration"] == 8.0
 
     # 可选前置任务排除自身、已选前置与后继
-    avail = (await client.get(f"/projects/{PID}/plan-task/{id1}/available-predecessors")).json()
+    avail = (
+        await client.get(f"/projects/{PID}/plan-task/{id1}/available-predecessors")
+    ).json()
     assert avail == []
 
     # 删除前置依赖后可删除前置任务
@@ -204,6 +269,4 @@ async def test_plan_task_tags(db_session: AsyncSession, client: AsyncClient):
     assert (
         await client.delete(f"/projects/{PID}/plan-task/{tid}/tags/{tag.id}")
     ).status_code == 204
-    assert (
-        await client.get(f"/projects/{PID}/plan-task/{tid}/tags")
-    ).json() == []
+    assert (await client.get(f"/projects/{PID}/plan-task/{tid}/tags")).json() == []
