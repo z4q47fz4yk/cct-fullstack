@@ -644,8 +644,10 @@ function handleEdit(row: TableRow) {
 }
 
 async function handleSubmitEdit(data: {
-  task_id?: number
-  resource_id?: number
+  // 批量导入契约允许 task_id / resource_id 为空（未匹配工序/资源时按名称自动创建），
+  // 编辑弹窗仍要求二者必填，这里按可空声明并在下方校验兜底。
+  task_id?: number | null
+  resource_id?: number | null
   usage_date?: string
   quantity?: number
 }) {
