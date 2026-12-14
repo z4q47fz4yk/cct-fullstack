@@ -5,8 +5,9 @@
  * 职责：根据 startDay / duration 在时间轴上定位条形。
  * 不关心业务含义（关键路径、完成度等），所有语义信息由调用方通过 label / color / meta / tooltipFormatter 注入。
  * 无外框、宽度自适应；Y 轴标签超宽省略，X 轴刻度自动取整且防重叠。
+ * 右上角可进入页内全屏（Esc 退出），全屏时铺满视口并锁定页面滚动。
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
@@ -66,6 +67,34 @@ const containerEl = ref<HTMLElement | null>(null)
 const containerWidth = ref(0)
 useResizeObserver(containerEl, (entries) => {
   containerWidth.value = entries[0]?.contentRect.width ?? 0
+})
+
+// ──── 页内全屏 ────────────────────────────────────────────
+
+/** 页内全屏：图表铺满视口，Esc 退出；全屏时锁定页面滚动 */
+const fullscreen = ref(false)
+
+function toggleFullscreen() {
+  fullscreen.value = !fullscreen.value
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && fullscreen.value) {
+    fullscreen.value = false
+  }
+}
+
+watch(fullscreen, (on) => {
+  document.body.style.overflow = on ? 'hidden' : ''
+})
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+  document.body.style.overflow = ''
 })
 
 const effectiveLabelWidth = computed(() => {
@@ -214,7 +243,61 @@ const chartOption = computed(() => {
 </script>
 
 <template>
-  <div ref="containerEl" class="w-full" :class="heightClass">
+  <div
+    ref="containerEl"
+    class="gantt-chart w-full"
+    :class="[heightClass, { 'gantt-chart--fullscreen bg-base-100': fullscreen }]"
+  >
+    <button
+      type="button"
+      class="gantt-chart__fullscreen"
+      :aria-label="fullscreen ? '退出全屏' : '全屏查看甘特图'"
+      :title="fullscreen ? '退出全屏（Esc）' : '全屏查看甘特图'"
+      @click="toggleFullscreen"
+    >
+      <span class="material-symbols-outlined icon-sm">
+        {{ fullscreen ? 'close_fullscreen' : 'open_in_full' }}
+      </span>
+    </button>
     <v-chart :option="chartOption" :autoresize="true" class="w-full h-full" />
   </div>
 </template>
+
+<style scoped>
+.gantt-chart {
+  position: relative;
+}
+
+/* 定位在右侧缩放条（dataZoom，right: 4px、宽 10px）之外，避免遮挡 */
+.gantt-chart__fullscreen {
+  position: absolute;
+  top: 2px;
+  right: 24px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.375rem;
+  color: inherit;
+  opacity: 0.5;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.gantt-chart__fullscreen:hover,
+.gantt-chart__fullscreen:focus-visible {
+  opacity: 1;
+  background: color-mix(in oklch, currentColor 12%, transparent);
+}
+
+.gantt-chart--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  padding: 1rem;
+  height: 100vh !important;
+}
+</style>
