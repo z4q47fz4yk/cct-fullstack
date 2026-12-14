@@ -3823,7 +3823,7 @@
           "resource-usage"
         ],
         "summary": "Batch Create Resource Usage",
-        "description": "批量创建手动录入的资源使用记录",
+        "description": "批量创建资源使用记录（未匹配工序/资源按名称自动创建，允许同日重复）",
         "operationId": "batch_create_resource_usage",
         "parameters": [
           {
@@ -3853,16 +3853,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ResourceUsageBatchResp"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "同一任务同一天同一资源已存在记录",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/src__routers__resource_usage__ConflictResp"
                 }
               }
             }
@@ -16472,14 +16462,88 @@
       "ResourceUsageBatchItem": {
         "properties": {
           "task_id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Task Id",
             "description": "工序ID"
           },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name",
+            "description": "工序名称/编码（未匹配到工序时按此自动创建）"
+          },
           "resource_id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Resource Id",
             "description": "资源ID"
+          },
+          "resource_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Name",
+            "description": "资源名称（未匹配到资源时按此自动创建）"
+          },
+          "resource_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Unit",
+            "description": "资源单位（自动创建资源时使用）"
+          },
+          "resource_unit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Unit Price",
+            "description": "资源单价（自动创建资源时使用）"
+          },
+          "resource_carbon_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Carbon Factor",
+            "description": "资源碳排放因子（自动创建资源时使用）"
           },
           "usage_date": {
             "type": "string",
@@ -16489,9 +16553,9 @@
           },
           "quantity": {
             "type": "number",
-            "exclusiveMinimum": 0.0,
             "title": "Quantity",
-            "description": "使用量"
+            "description": "使用量",
+            "default": 0.0
           },
           "usage_type": {
             "$ref": "#/components/schemas/UsageType",
@@ -16501,13 +16565,10 @@
         },
         "type": "object",
         "required": [
-          "task_id",
-          "resource_id",
-          "usage_date",
-          "quantity"
+          "usage_date"
         ],
         "title": "ResourceUsageBatchItem",
-        "description": "Single item in a batch create request."
+        "description": "Single item in a batch create request.\n\n导入场景不做校验拦截：\n- ``task_id`` / ``resource_id`` 缺省或不存在时，按 ``task_name`` / ``resource_name``\n  匹配已有记录，仍未匹配则由后端自动创建；\n- ``quantity`` 不限制正负或零值；\n- 同日同工序同资源重复记录允许多条并存。"
       },
       "ResourceUsageBatchResp": {
         "properties": {
