@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AllocateTable from '@/components/daily-report/AllocateTable.vue'
 import ReportSteps from '@/components/daily-report/ReportSteps.vue'
-import PageHead from '@/components/common/PageHead.vue'
 import { useDailyReportStoreV2 } from '@/stores/report'
 import AllocationByTask from '@/components/daily-report/AllocationByTask.vue'
 import { useProjectContext } from '@/composables/useProjectContext'
@@ -150,7 +149,6 @@ async function goToConfirm() {
 
 <template>
   <div class="p-6 pb-24">
-    <PageHead title="分配工序" subtitle="将资源使用量分配到具体工序" />
     <!-- 数据未就绪:大空白态 -->
     <div v-if="!isReadyToAllocate" class="text-center py-8">
       <div

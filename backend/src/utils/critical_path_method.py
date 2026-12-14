@@ -1,6 +1,19 @@
-from typing import Sequence, TypedDict
+from typing import Protocol, Sequence, TypedDict
 
-from src.models.task import Task, TaskDependency
+
+class TaskLike(Protocol):
+    """CPM 计算所需的任务结构（实际工序与计划工序通用）"""
+
+    id: int | None
+    duration: float
+
+
+class DependencyLike(Protocol):
+    """CPM 计算所需的依赖结构（实际工序与计划工序通用）"""
+
+    task_id: int
+    predecessor_id: int
+    type: str
 
 
 class TaskSchedule(TypedDict):
@@ -22,8 +35,8 @@ class CriticalPathResult(TypedDict):
 
 
 def calculate_critical_path(
-    tasks: Sequence[Task],
-    dependencies: Sequence[TaskDependency],
+    tasks: Sequence[TaskLike],
+    dependencies: Sequence[DependencyLike],
 ) -> CriticalPathResult:
     """计算关键路径（纯工具函数）
 

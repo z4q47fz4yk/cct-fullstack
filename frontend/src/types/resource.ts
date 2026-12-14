@@ -41,6 +41,16 @@ export const categoryConfigMap: Record<ResourceCategory, CategoryConfig> = {
     icon: 'more_horiz',
     statLabel: '其他类型总数',
   },
+  temporary_facility: {
+    label: '临时设施',
+    icon: 'home_work',
+    statLabel: '临时设施总数',
+  },
+  carbon_price: {
+    label: '碳价',
+    icon: 'price_change',
+    statLabel: '碳价类型总数',
+  },
 }
 
 // 分类颜色已迁移至 themeColors.getCategoryColor()（主题驱动，随主题切换）。

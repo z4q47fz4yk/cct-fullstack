@@ -221,15 +221,6 @@ function goBackToImport() {
         >
           <span class="material-symbols-outlined">arrow_back</span>
         </button>
-        <div>
-          <h2 class="text-xl font-semibold text-base-content flex items-center gap-2">
-            <span class="material-symbols-outlined text-primary icon-lg">auto_awesome</span>
-            AI 生成解析配置
-          </h2>
-          <p class="text-sm text-fg-muted">
-            上传施工日报，与 AI 对话生成解析配置（AI 仅使用受控工具，不访问文件系统）
-          </p>
-        </div>
       </div>
       <div class="flex items-center gap-2">
         <span v-if="isStreaming" class="text-xs text-info flex items-center gap-1">

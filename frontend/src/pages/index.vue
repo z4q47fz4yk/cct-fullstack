@@ -3,10 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BasicLayout from '@/components/layout/BasicLayout.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
-import PageHead from '@/components/common/PageHead.vue'
 import SegmentControl from '@/components/common/SegmentControl.vue'
 import PaginationBar from '@/components/common/PaginationBar.vue'
 import { useProjectApi } from '@/composables/useProjectApi'
+import { useConfirm } from '@/composables/useConfirm'
+import { useToast } from '@/composables/useToast'
+import { formatHttpError } from '@/utils/error'
 import type { ProjectResp } from '@/client/types.gen'
 
 definePage({
@@ -22,6 +24,8 @@ definePage({
 const router = useRouter()
 const api = useProjectApi()
 const { projects, isLoading, error, createProject, isCreating } = api
+const { notifyError, notifySuccess } = useToast()
+const { confirmDanger } = useConfirm()
 
 // 创建项目对话框
 const showCreateDialog = ref(false)
@@ -55,20 +59,45 @@ function openCreateDialog() {
 }
 
 async function handleCreate() {
-  if (!newProjectName.value.trim()) return
-  const result = await createProject({
-    name: newProjectName.value.trim(),
-    description: newProjectDescription.value.trim() || null,
-  })
-  showCreateDialog.value = false
-  // 创建后直接进入新项目
-  if (result?.id) {
-    router.push(`/project/${result.id}/schedule`)
+  const name = newProjectName.value.trim()
+  if (!name || isCreating.value) return
+  try {
+    const result = await createProject({
+      name,
+      description: newProjectDescription.value.trim() || null,
+    })
+    showCreateDialog.value = false
+    // 创建后直接进入新项目
+    if (result?.id) {
+      router.push(`/project/${result.id}/schedule`)
+    }
+  } catch (e) {
+    notifyError({
+      title: '创建项目失败',
+      description: formatHttpError(e, '请稍后重试'),
+    })
+  }
+}
+
+const deletingId = ref<number | null>(null)
+async function handleDelete(project: ProjectResp) {
+  const { confirmed } = await confirmDanger(
+    `确定要删除项目「${project.name}」吗？项目下的工序、资源与用量数据将一并删除，且不可恢复。`,
+  )
+  if (!confirmed) return
+  deletingId.value = project.id
+  try {
+    await api.deleteProject(project.id)
+    notifySuccess({ title: '项目已删除' })
+  } catch (e) {
+    notifyError({ title: '删除项目失败', description: formatHttpError(e, '请稍后重试') })
+  } finally {
+    deletingId.value = null
   }
 }
 
 function fmtArea(v?: number | null) {
-  return v ? `${v.toLocaleString('zh-CN')}㎡` : null
+  return v != null ? v.toLocaleString('zh-CN') : '—'
 }
 
 function fmtDate(s: string) {
@@ -88,7 +117,7 @@ function statusBadge(status?: string) {
 
 <template>
   <BasicLayout>
-    <div class="max-w-6xl mx-auto py-4">
+    <div class="w-full py-2">
       <!-- 加载状态 -->
       <div v-if="isLoading" class="flex justify-center py-8">
         <span class="loading loading-spinner loading-lg text-primary"></span>
@@ -117,59 +146,114 @@ function statusBadge(status?: string) {
       </div>
 
       <template v-else>
-        <!-- 页头：标题 + 视图切换 + 创建 -->
-        <PageHead title="项目列表" subtitle="选择或创建一个施工项目开始优化">
-          <SegmentControl
-            v-model="viewMode"
-            :options="[
-              { value: 'card', label: '卡片', icon: 'grid_view' },
-              { value: 'list', label: '列表', icon: 'view_list' },
-            ]"
-            aria-label="项目视图"
-          />
-          <button class="btn btn-primary gap-1.5" @click="openCreateDialog">
-            <span class="material-symbols-outlined icon-sm">add</span>
-            创建项目
-          </button>
-        </PageHead>
+        <!-- 页头：项目列表标题 + 视图切换 + 创建 -->
+        <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
+          <h1 class="page-title m-0">项目列表</h1>
+          <div class="toolbar">
+            <SegmentControl
+              v-model="viewMode"
+              :options="[
+                { value: 'card', label: '卡片', icon: 'grid_view' },
+                { value: 'list', label: '列表', icon: 'view_list' },
+              ]"
+              aria-label="项目视图"
+            />
+            <button class="btn btn-primary gap-1.5" @click="openCreateDialog">
+              <span class="material-symbols-outlined icon-sm">add</span>
+              创建项目
+            </button>
+          </div>
+        </div>
 
-        <!-- 卡片视图（设计稿：指标行 + 虚线创建卡） -->
-        <div v-if="viewMode === 'card'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- 卡片视图：每行 3 个、不分页，展示图片/地点/面积/更新日期 -->
+        <div
+          v-if="viewMode === 'card'"
+          class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+        >
           <div
-            v-for="project in pagedProjects"
+            v-for="project in projects"
             :key="project.id"
-            class="panel panel-hover p-4 cursor-pointer"
+            class="panel panel-hover overflow-hidden cursor-pointer flex flex-col"
             @click="enterProject(project)"
           >
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="font-semibold text-base-content truncate">{{ project.name }}</h3>
-              <span class="badge shrink-0" :class="statusBadge(project.status).cls">
-                <span class="w-1.5 h-1.5 rounded-full bg-current" />{{ statusBadge(project.status).label }}
-              </span>
+            <!-- 项目图片封面 -->
+            <div class="h-36 w-full bg-base-200 flex items-center justify-center overflow-hidden">
+              <img
+                v-if="project.image_data"
+                :src="project.image_data"
+                :alt="project.name"
+                class="h-full w-full object-cover"
+              />
+              <span v-else class="material-symbols-outlined icon-2xl text-fg-subtle">image</span>
             </div>
-            <p v-if="project.description" class="text-[13px] text-fg-muted line-clamp-2 mt-2 mb-3 min-h-10">
-              {{ project.description }}
-            </p>
-            <p v-else class="text-[13px] text-fg-subtle italic mt-2 mb-3 min-h-10">暂无描述</p>
-            <div class="flex items-center gap-4 flex-wrap text-xs text-fg-muted">
-              <span v-if="fmtArea(project.building_area)" class="inline-flex items-center gap-1">
-                <span class="material-symbols-outlined icon-xs">domain</span>
-                {{ fmtArea(project.building_area) }}
-              </span>
-              <span v-if="fmtArea(project.land_area)" class="inline-flex items-center gap-1">
-                <span class="material-symbols-outlined icon-xs">map</span>
-                {{ fmtArea(project.land_area) }}
-              </span>
-              <span class="inline-flex items-center gap-1">
-                <span class="material-symbols-outlined icon-xs">schedule</span>
-                {{ fmtDate(project.created_at) }}
-              </span>
+            <div class="p-4 flex flex-col flex-1 gap-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="font-semibold text-base-content truncate" :title="project.name">
+                  {{ project.name }}
+                </h3>
+                <span class="badge shrink-0" :class="statusBadge(project.status).cls">
+                  <span class="w-1.5 h-1.5 rounded-full bg-current" />{{
+                    statusBadge(project.status).label
+                  }}
+                </span>
+              </div>
+              <div class="text-xs text-fg-muted truncate flex items-center gap-1">
+                <span class="material-symbols-outlined icon-xs shrink-0">location_on</span>
+                {{
+                  [project.province, project.city].filter(Boolean).join(' · ') || '未设置建设地点'
+                }}
+              </div>
+              <!-- 占地面积 / 总建筑面积 / 更新日期：一行三列 -->
+              <dl class="grid grid-cols-3 gap-2 text-xs">
+                <div class="min-w-0">
+                  <dt class="text-fg-subtle whitespace-nowrap">占地面积(m²)</dt>
+                  <dd class="font-num font-medium text-base-content mt-0.5 truncate">
+                    {{ fmtArea(project.land_area) }}
+                  </dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-fg-subtle whitespace-nowrap">总建面(m²)</dt>
+                  <dd class="font-num font-medium text-base-content mt-0.5 truncate">
+                    {{ fmtArea(project.building_area) }}
+                  </dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-fg-subtle whitespace-nowrap">更新日期</dt>
+                  <dd class="text-fg-muted mt-0.5 whitespace-nowrap">
+                    {{ fmtDate(project.updated_at) }}
+                  </dd>
+                </div>
+              </dl>
+              <div class="mt-auto pt-1 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost gap-1"
+                  @click.stop="enterProject(project)"
+                >
+                  <span class="material-symbols-outlined icon-xs">login</span>
+                  进入
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost gap-1 text-error hover:bg-error/10"
+                  :disabled="deletingId === project.id"
+                  @click.stop="handleDelete(project)"
+                >
+                  <span
+                    class="material-symbols-outlined icon-xs"
+                    :class="{ 'loading loading-spinner': deletingId === project.id }"
+                  >
+                    {{ deletingId === project.id ? '' : 'delete' }}
+                  </span>
+                  删除
+                </button>
+              </div>
             </div>
           </div>
 
           <!-- 虚线创建卡 -->
           <div
-            class="panel border-dashed flex flex-col items-center justify-center gap-2 text-fg-muted min-h-[136px] cursor-pointer hover:text-primary hover:border-primary/50 transition-colors"
+            class="panel border-dashed flex flex-col items-center justify-center gap-2 text-fg-muted min-h-[210px] cursor-pointer hover:text-primary hover:border-primary/50 transition-colors"
             @click="openCreateDialog"
           >
             <span class="material-symbols-outlined icon-xl text-fg-subtle">add</span>
@@ -177,54 +261,79 @@ function statusBadge(status?: string) {
           </div>
         </div>
 
-        <!-- 列表视图 -->
-        <div v-else class="panel">
-          <div class="overflow-x-auto">
+        <!-- 列表视图：清单与分页同一张卡片（项目名称左对齐，其余居中） -->
+        <div v-else class="panel overflow-hidden">
+          <div class="overflow-x-auto px-4">
             <table class="table">
               <thead>
                 <tr>
-                  <th>项目名称</th>
-                  <th>项目描述</th>
-                  <th class="table-num">建筑面积(㎡)</th>
-                  <th class="table-num">占地面积(㎡)</th>
-                  <th>创建时间</th>
-                  <th>状态</th>
-                  <th class="w-[120px]">操作</th>
+                  <th class="text-left">项目名称</th>
+                  <th class="text-center">施工状态</th>
+                  <th class="text-center">建设地点</th>
+                  <th class="text-center">占地面积（m²）</th>
+                  <th class="text-center">总建筑面积（m²）</th>
+                  <th class="text-center">更新日期</th>
+                  <th class="w-[140px] text-center">操作</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="project in pagedProjects" :key="project.id" class="cursor-pointer" @click="enterProject(project)">
-                  <td class="font-medium text-primary">{{ project.name }}</td>
-                  <td class="max-w-64 truncate text-fg-muted">{{ project.description || '—' }}</td>
-                  <td class="table-num">{{ project.building_area?.toLocaleString('zh-CN') ?? '—' }}</td>
-                  <td class="table-num">{{ project.land_area?.toLocaleString('zh-CN') ?? '—' }}</td>
-                  <td class="text-fg-muted">{{ fmtDate(project.created_at) }}</td>
-                  <td>
+                <tr
+                  v-for="project in pagedProjects"
+                  :key="project.id"
+                  class="cursor-pointer"
+                  @click="enterProject(project)"
+                >
+                  <td class="text-left font-medium text-primary">{{ project.name }}</td>
+                  <td class="text-center">
                     <span class="badge" :class="statusBadge(project.status).cls">
-                      <span class="w-1.5 h-1.5 rounded-full bg-current" />{{ statusBadge(project.status).label }}
+                      <span class="w-1.5 h-1.5 rounded-full bg-current" />{{
+                        statusBadge(project.status).label
+                      }}
                     </span>
                   </td>
-                  <td>
+                  <td class="text-center text-fg-muted whitespace-nowrap">
+                    {{ [project.province, project.city].filter(Boolean).join(' · ') || '—' }}
+                  </td>
+                  <td class="text-center font-num">{{ fmtArea(project.land_area) }}</td>
+                  <td class="text-center font-num">{{ fmtArea(project.building_area) }}</td>
+                  <td class="text-center text-fg-muted whitespace-nowrap">
+                    {{ fmtDate(project.updated_at) }}
+                  </td>
+                  <td class="text-center whitespace-nowrap">
                     <button
-                      class="btn btn-sm btn-primary"
+                      type="button"
+                      class="btn btn-sm btn-ghost gap-1"
                       @click.stop="enterProject(project)"
                     >
+                      <span class="material-symbols-outlined icon-xs">login</span>
                       进入
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-ghost gap-1 text-error hover:bg-error/10"
+                      :disabled="deletingId === project.id"
+                      @click.stop="handleDelete(project)"
+                    >
+                      <span
+                        class="material-symbols-outlined icon-xs"
+                        :class="{ 'loading loading-spinner': deletingId === project.id }"
+                      >
+                        {{ deletingId === project.id ? '' : 'delete' }}
+                      </span>
+                      删除
                     </button>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-        </div>
-
-        <!-- 分页（卡片 / 列表视图共用） -->
-        <div class="panel mt-4">
-          <PaginationBar
-            v-model:current="currentPage"
-            v-model:page-size="pageSize"
-            :total="projects.length"
-          />
+          <div class="border-t border-base-content/10">
+            <PaginationBar
+              v-model:current="currentPage"
+              v-model:page-size="pageSize"
+              :total="projects.length"
+            />
+          </div>
         </div>
       </template>
     </div>

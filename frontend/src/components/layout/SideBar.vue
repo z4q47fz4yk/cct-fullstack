@@ -7,7 +7,7 @@ import { useSidebarCollapse } from '@/composables/useSidebarCollapse'
 const route = useRoute()
 const router = useRouter()
 const { navItems, currentProjectName, isLoadingProject } = useSidebarNav()
-const { collapsed, toggle } = useSidebarCollapse()
+const { collapsed } = useSidebarCollapse()
 
 const isActive = (item: NavItem): boolean => {
   // 利用 vue-router 的嵌套路由匹配：当前路由的 matched 链中包含 item 的 name 即视为激活
@@ -15,11 +15,12 @@ const isActive = (item: NavItem): boolean => {
 }
 
 const handleNavClick = (item: NavItem) => {
+  if (item.disabled) return
   router.push(item.to)
 }
 
 const expandedMenu = computed(() => {
-  const item = navItems.value.find((i) => i.children?.length && isActive(i))
+  const item = navItems.value.find((i) => !i.disabled && i.children?.length && isActive(i))
   return item?.name || null
 })
 </script>
@@ -72,7 +73,8 @@ const expandedMenu = computed(() => {
           type="button"
           class="nav-item"
           :class="{ active: isActive(item) }"
-          :title="item.label"
+          :disabled="item.disabled"
+          :title="item.disabled ? `${item.label}（请先进入具体项目）` : item.label"
           @click="handleNavClick(item)"
         >
           <span class="material-symbols-outlined icon-lg shrink-0">{{ item.icon }}</span>
@@ -85,7 +87,8 @@ const expandedMenu = computed(() => {
             type="button"
             class="nav-item"
             :class="{ active: isActive(item), open: expandedMenu === item.name }"
-            :title="item.label"
+            :disabled="item.disabled"
+            :title="item.disabled ? `${item.label}（请先进入具体项目）` : item.label"
             @click="handleNavClick(item)"
           >
             <span class="material-symbols-outlined icon-lg shrink-0">{{ item.icon }}</span>
@@ -106,45 +109,39 @@ const expandedMenu = computed(() => {
               <template v-if="item.groups">
                 <template v-for="group in item.groups" :key="group.label">
                   <p v-if="group.label" class="stage-label">{{ group.label }}</p>
-                  <RouterLink
-                    v-for="child in group.children"
-                    :key="child.name"
-                    :to="child.to"
-                    class="submenu-item"
-                    :class="{ active: route.matched.some((r) => r.name === child.name) }"
-                  >
-                    <span class="truncate">{{ child.label }}</span>
-                  </RouterLink>
+                  <template v-for="child in group.children" :key="child.name">
+                    <span v-if="child.disabled" class="submenu-item disabled">
+                      <span class="truncate">{{ child.label }}</span>
+                    </span>
+                    <RouterLink
+                      v-else
+                      :to="child.to"
+                      class="submenu-item"
+                      :class="{ active: route.matched.some((r) => r.name === child.name) }"
+                    >
+                      <span class="truncate">{{ child.label }}</span>
+                    </RouterLink>
+                  </template>
                 </template>
               </template>
-              <RouterLink
-                v-for="child in item.children"
-                v-else
-                :key="child.name"
-                :to="child.to"
-                class="submenu-item"
-                :class="{ active: route.matched.some((r) => r.name === child.name) }"
-              >
-                <span class="truncate">{{ child.label }}</span>
-              </RouterLink>
+              <template v-for="child in item.children" v-else :key="child.name">
+                <span v-if="child.disabled" class="submenu-item disabled">
+                  <span class="truncate">{{ child.label }}</span>
+                </span>
+                <RouterLink
+                  v-else
+                  :to="child.to"
+                  class="submenu-item"
+                  :class="{ active: route.matched.some((r) => r.name === child.name) }"
+                >
+                  <span class="truncate">{{ child.label }}</span>
+                </RouterLink>
+              </template>
             </div>
           </div>
         </div>
       </template>
     </nav>
-
-    <!-- 底部：收起/展开菜单 -->
-    <div class="sidebar-footer">
-      <button type="button" class="collapse-btn" :title="collapsed ? '展开菜单' : '收起菜单'" @click="toggle">
-        <span
-          class="material-symbols-outlined icon-sm transition-transform duration-200"
-          :class="collapsed ? 'rotate-90' : '-rotate-90'"
-        >
-          chevron_left
-        </span>
-        <span class="nav-label">收起菜单</span>
-      </button>
-    </div>
   </aside>
 </template>
 
@@ -279,6 +276,14 @@ const expandedMenu = computed(() => {
   border-radius: 2px;
   background: var(--color-sidebar-active);
 }
+.nav-item:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.nav-item:disabled:hover {
+  background: transparent;
+  color: var(--color-sidebar-text);
+}
 .nav-arrow {
   margin-left: auto;
   opacity: 0.6;
@@ -340,38 +345,12 @@ const expandedMenu = computed(() => {
   color: var(--color-sidebar-active);
   font-weight: 500;
 }
-
-/* ── 底部折叠按钮 ── */
-.sidebar-footer {
-  flex-shrink: 0;
-  padding: 10px 12px;
-  border-top: 1px solid var(--color-sidebar-border);
+.submenu-item.disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
-.collapse-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 9px 12px;
-  border-radius: 8px;
-  border: 1px solid rgb(255 255 255 / 0.1);
-  background: rgb(255 255 255 / 0.04);
-  color: var(--color-sidebar-text);
-  font-size: 13px;
-  cursor: pointer;
-  transition:
-    background-color 0.15s,
-    color 0.15s;
-}
-.collapse-btn:hover {
-  background: rgb(255 255 255 / 0.08);
-  color: #fff;
-}
-.is-collapsed .collapse-btn {
-  padding: 9px 0;
-}
-.is-collapsed .collapse-btn .nav-label {
-  display: none;
+.submenu-item.disabled:hover {
+  background: transparent;
+  color: var(--color-sidebar-text-dim);
 }
 </style>

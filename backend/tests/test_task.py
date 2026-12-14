@@ -148,55 +148,61 @@ async def test_get_task(tasks, t_id: int, client: AsyncClient):
     "payload, code",
     [
         pytest.param({}, 422, id="invalid_payload_empty"),
-        pytest.param({"name": "test"}, 422, id="missing_duration"),
-        pytest.param({"duration": 5.0}, 422, id="missing_name"),
+        pytest.param({"name": "test"}, 422, id="missing_code_and_duration"),
+        pytest.param({"duration": 5.0}, 422, id="missing_code_and_name"),
+        pytest.param({"name": "test", "duration": 5.0}, 422, id="missing_code"),
         pytest.param(
-            {"name": "", "duration": 5.0},
+            {"name": "test", "duration": 5.0, "code": "   "},
+            422,
+            id="blank_code",
+        ),
+        pytest.param(
+            {"name": "", "duration": 5.0, "code": "TC-001"},
             422,
             id="empty_name",
         ),
         pytest.param(
-            {"name": "d" * 101, "duration": 5.0},
+            {"name": "d" * 101, "duration": 5.0, "code": "TC-001"},
             422,
             id="too_long_name",
         ),
         pytest.param(
-            {"name": "test", "duration": 0.3},
+            {"name": "test", "duration": 0.3, "code": "TC-001"},
             422,
             id="duration_too_small",
         ),
         pytest.param(
-            {"name": "test", "duration": 5.0, "completed": 1.5},
+            {"name": "test", "duration": 5.0, "code": "TC-001", "completed": 1.5},
             422,
             id="completed_out_of_range",
         ),
         pytest.param(
             {"name": "test", "duration": 5.0, "code": "AUTO-123"},
-            422,
-            id="invalid_auto_prefix_code",
+            201,
+            id="custom_auto_prefix_code_allowed",
         ),
         pytest.param(
-            {"name": "test", "duration": 5.0, "code": "auto-test"},
-            422,
-            id="invalid_auto_lowercase_prefix_code",
-        ),
-        pytest.param(
-            {"name": "test", "duration": 5.0},
+            {"name": "test", "duration": 5.0, "code": "TC-002", "sort_order": 5},
             201,
             id="minimal",
         ),
         pytest.param(
-            {"name": "test", "duration": 5.0, "description": "desc"},
+            {"name": "test", "duration": 5.0, "code": "TC-003", "description": "desc"},
             201,
             id="with_description",
         ),
         pytest.param(
-            {"name": "test", "duration": 5.0, "predecessor_ids": [1]},
+            {"name": "test", "duration": 5.0, "code": "TC-004", "predecessor_ids": [1]},
             201,
             id="with_predecessor",
         ),
         pytest.param(
-            {"name": "test", "duration": 5.0, "predecessor_ids": [999]},
+            {
+                "name": "test",
+                "duration": 5.0,
+                "code": "TC-005",
+                "predecessor_ids": [999],
+            },
             404,
             id="with_nonexistent_predecessor",
         ),
@@ -208,12 +214,10 @@ async def test_create_task(tasks, client: AsyncClient, payload: dict, code: int)
     if resp.status_code == 201:
         data = resp.json()
         assert "id" in data
-        assert "code" in data
+        assert data["code"] == payload["code"].strip()
+        assert data["sortOrder"] == payload.get("sort_order", 0)
         assert "createdAt" in data
         assert "updatedAt" in data
-        # 验证自动编码生成
-        if "code" not in payload:
-            assert data["code"].startswith("AUTO-")
         # 验证前置依赖创建
         if payload.get("predecessor_ids") and code == 201:
             # 查询依赖关系
@@ -236,7 +240,12 @@ async def test_create_task(tasks, client: AsyncClient, payload: dict, code: int)
         pytest.param(1, {"duration": 11.0}, 200, id="partial_update_duration"),
         pytest.param(1, {"completed": 0.5}, 200, id="partial_update_completed"),
         pytest.param(1, {"code": "TC-NEW"}, 200, id="partial_update_code"),
-        pytest.param(1, {"code": "AUTO-123"}, 422, id="invalid_auto_prefix_code"),
+        pytest.param(
+            1, {"code": "AUTO-123"}, 200, id="update_auto_prefix_code_allowed"
+        ),
+        pytest.param(1, {"sort_order": 42}, 200, id="partial_update_sort_order"),
+        pytest.param(1, {"sort_order": None}, 422, id="null_sort_order_rejected"),
+        pytest.param(1, {"code": None}, 422, id="null_code_rejected"),
         pytest.param(
             1, {"name": "updated", "duration": 8.0}, 200, id="multiple_update"
         ),

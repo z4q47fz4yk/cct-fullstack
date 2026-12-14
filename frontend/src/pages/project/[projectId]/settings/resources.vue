@@ -371,27 +371,13 @@ function retryLoad() {
   <template v-else>
     <div class="space-y-4">
       <section class="panel p-0" aria-labelledby="list-title">
-        <!-- 资源列表头部（设计稿 view-info basedata：card-head 标题 + 导入/添加按钮组） -->
-        <div class="card-head">
+        <!-- 资源列表头部 -->
+        <div class="px-4 pt-4 pb-1">
           <h2 id="list-title" class="section-title m-0">资源列表</h2>
-          <div class="toolbar">
-            <button
-              class="btn btn-outline gap-1"
-              :disabled="isLoading || isCopying"
-              @click="showImportModal = true"
-            >
-              <span class="material-symbols-outlined icon-sm">library_add</span>
-              从公共资源导入
-            </button>
-            <button class="btn btn-primary gap-1" :disabled="isLoading" @click="openAddModal">
-              <span class="material-symbols-outlined icon-sm">add</span>
-              添加资源
-            </button>
-          </div>
         </div>
 
-        <!-- 筛选器：名称 / 分类(全部=null) / 限制 / 可复用 / 标签(AND) -->
-        <div class="m-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <!-- 筛选器 + 操作按钮：名称 / 分类 / 限制 / 可复用 / 标签 + 导入/添加 -->
+        <div class="toolbar-row m-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           <fieldset class="fieldset w-56 shrink-0">
             <label class="input w-full flex items-center gap-2">
               <span class="material-symbols-outlined icon-sm">search</span>
@@ -435,9 +421,20 @@ function retryLoad() {
             <TagFilterDropdown v-model:selected="selectedTagIds" :tags="catalogTags" />
           </div>
 
-          <span class="ml-auto text-xs text-fg-subtle shrink-0">
-            共 <span class="font-num font-medium text-base-content">{{ totalCount }}</span> 项资源
-          </span>
+          <div class="toolbar ml-auto">
+            <button
+              class="btn btn-outline gap-1"
+              :disabled="isLoading || isCopying"
+              @click="showImportModal = true"
+            >
+              <span class="material-symbols-outlined icon-sm">library_add</span>
+              从公共资源导入
+            </button>
+            <button class="btn btn-primary gap-1" :disabled="isLoading" @click="openAddModal">
+              <span class="material-symbols-outlined icon-sm">add</span>
+              添加资源
+            </button>
+          </div>
         </div>
 
         <!-- 项目资源列表 -->
@@ -446,7 +443,6 @@ function retryLoad() {
           :category="activeCategory ?? 'labor'"
           @edit="openEditModal"
           @delete="handleDeleteResource"
-          class="border-t border-b border-base-content/30"
         />
 
         <div class="px-4 py-3">
@@ -478,3 +474,12 @@ function retryLoad() {
   <!-- 从公共资源导入模态框 -->
   <PublicResourceImportModal v-model:show="showImportModal" @submit="handleImportSubmit" />
 </template>
+
+<style scoped>
+/* 搜索框、分类切换与导入/添加按钮统一高度（36px） */
+.toolbar-row :deep(.input),
+.toolbar-row :deep(.select),
+.toolbar-row :deep(.btn) {
+  height: 2.25rem;
+}
+</style>

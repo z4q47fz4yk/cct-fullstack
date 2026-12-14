@@ -189,7 +189,7 @@ function onSelect(id: number) {
     <div class="shrink-0 border-b border-base-content/10" />
 
     <!-- 表格区 -->
-    <div class="flex-1 min-h-0 overflow-y-auto">
+    <div class="flex-1 min-h-0 overflow-y-auto px-4">
       <LoadingState v-if="loading" variant="skeleton" class="p-4">
         <div class="space-y-2">
           <div v-for="i in 6" :key="i" class="skeleton h-10 w-full rounded"></div>

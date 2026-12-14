@@ -169,8 +169,11 @@ function onWindowPointerDown(e: Event) {
   closePanel(false)
 }
 
-function onWindowScrollOrResize() {
-  if (open.value) closePanel(false)
+function onWindowScrollOrResize(e: Event) {
+  if (!open.value) return
+  // 浮层内部列表自身的滚动不收起浮层，仅在外层页面/表格滚动或窗口缩放时收起
+  if (e.type === 'scroll' && panelEl.value?.contains(e.target as Node)) return
+  closePanel(false)
 }
 
 function detachPanelListeners() {

@@ -25,7 +25,7 @@ definePage({
     title: '低碳措施',
     description: '减碳措施的预估与实际节碳',
     icon: 'energy_savings_leaf',
-    showInNav: true,
+    showInNav: false,
     parentName: '/project/[projectId]/insights',
     group: '评价阶段',
     navOrder: 3,

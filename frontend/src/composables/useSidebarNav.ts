@@ -12,6 +12,8 @@ export interface NavItemChild {
   to: RouteLocationRaw
   label: string
   icon: string
+  /** 未进入具体项目时禁用项目级菜单 */
+  disabled?: boolean
 }
 
 export interface NavGroup {
@@ -28,6 +30,8 @@ export interface NavItem {
   icon: string
   label: string
   projectScoped: boolean
+  /** 未进入具体项目时禁用项目级菜单 */
+  disabled?: boolean
   children?: NavItemChild[]
   /** 阶段分组（子菜单含 meta.group 时生成，优先于扁平 children 渲染） */
   groups?: NavGroup[]
@@ -77,6 +81,7 @@ export function useSidebarNav() {
         .map((r) => {
           const itemName = r.name as string
           const projectScoped = r.path.includes(':projectId')
+          const disabled = projectScoped && !isInProject.value
 
           // 获取该顶级项下的子项，按 navOrder 排序
           const rawChildren = childrenByParent.get(itemName) ?? []
@@ -92,6 +97,7 @@ export function useSidebarNav() {
               to: buildTo(c.name as string, projectScoped),
               label: c.meta.title,
               icon: c.meta.icon || 'circle',
+              disabled,
             }
             children.push(childItem)
             const group = String(c.meta.group ?? '').trim()
@@ -117,12 +123,11 @@ export function useSidebarNav() {
             icon: r.meta.icon || 'circle',
             label: r.meta.title,
             projectScoped,
+            disabled,
             children: children.length > 0 ? children : undefined,
             groups: groups.length > 0 ? groups : undefined,
           }
         })
-        // 仅在项目上下文中显示项目级导航项
-        .filter((item) => !item.projectScoped || isInProject.value)
     )
   })
 

@@ -7,7 +7,6 @@
  */
 import { computed, ref } from 'vue'
 import ErrorState from '@/components/common/ErrorState.vue'
-import PageHead from '@/components/common/PageHead.vue'
 import ResourceUsageBatchList from '@/components/resource-usage/ResourceUsageBatchList.vue'
 import ResourceUsageBatchDetail from '@/components/resource-usage/ResourceUsageBatchDetail.vue'
 import ResourceUsageFilters from '@/components/resource-usage/ResourceUsageFilters.vue'
@@ -143,8 +142,6 @@ const taggingBatchInitialTags = computed<TagResp[]>(() => {
 </script>
 
 <template>
-  <PageHead title="活动数据历史" subtitle="查看历史录入批次与明细" />
-
   <ErrorState
     v-if="error"
     title="加载失败"

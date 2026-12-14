@@ -13,6 +13,7 @@ import { useProjectContext } from '@/composables/useProjectContext'
 import { useScheduleApi } from '@/composables/useScheduleApi'
 import { FETCH_ALL_PAGE_SIZE } from '@/constants/pagination'
 import SegmentControl, { type SegmentOption } from '@/components/common/SegmentControl.vue'
+import DatePicker from '@/components/common/DatePicker.vue'
 import type {
   ResourceUsageFilters,
   ResourceUsageFilterUsageType,
@@ -89,21 +90,19 @@ const selectedResourceIds = computed(() => filters.value.resourceIds ?? [])
       <!-- 日期 from -->
       <fieldset class="fieldset">
         <label class="fieldset-label text-xs">开始日期</label>
-        <input
-          type="date"
-          :value="filters.dateFrom || ''"
-          class="input h-9 text-sm"
-          @change="(e) => setFilter('dateFrom', (e.target as HTMLInputElement).value || null)"
+        <DatePicker
+          :model-value="filters.dateFrom || ''"
+          aria-label="开始日期"
+          @update:model-value="(v) => setFilter('dateFrom', v || null)"
         />
       </fieldset>
       <!-- 日期 to -->
       <fieldset class="fieldset">
         <label class="fieldset-label text-xs">结束日期</label>
-        <input
-          type="date"
-          :value="filters.dateTo || ''"
-          class="input h-9 text-sm"
-          @change="(e) => setFilter('dateTo', (e.target as HTMLInputElement).value || null)"
+        <DatePicker
+          :model-value="filters.dateTo || ''"
+          aria-label="结束日期"
+          @update:model-value="(v) => setFilter('dateTo', v || null)"
         />
       </fieldset>
       <!-- 批次 ID -->

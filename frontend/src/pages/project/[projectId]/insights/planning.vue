@@ -11,6 +11,7 @@ import StatCard from '@/components/common/StatCard.vue'
 import PageHead from '@/components/common/PageHead.vue'
 import ChartEmptyState from '@/components/common/ChartEmptyState.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import DatePicker from '@/components/common/DatePicker.vue'
 import SegmentControl, { type SegmentOption } from '@/components/common/SegmentControl.vue'
 import { useInsightsStore } from '@/stores/insights'
 import { usePlanApi } from '@/composables/usePlanApi'
@@ -40,7 +41,7 @@ definePage({
   meta: {
     title: '计划编制',
     icon: 'edit_calendar',
-    showInNav: true,
+    showInNav: false,
     parentName: '/project/[projectId]/insights',
     group: '计划阶段',
     navOrder: 2,
@@ -630,7 +631,11 @@ const kindOptions: ReadonlyArray<SegmentOption<MeasureKind>> = [
 
         <label class="fieldset">
           <span class="fieldset-legend">实施日期</span>
-          <input v-model="form.implementedDate" type="date" class="input input-bordered" />
+          <DatePicker
+            :model-value="form.implementedDate ?? ''"
+            aria-label="实施日期"
+            @update:model-value="(v) => (form.implementedDate = v || null)"
+          />
         </label>
 
         <label class="fieldset">

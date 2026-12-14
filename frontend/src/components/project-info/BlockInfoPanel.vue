@@ -14,7 +14,7 @@ import type { BlockResp } from '@/client/types.gen'
 /**
  * 区块信息面板：项目信息页「区块信息」页签。
  * 区块即施工分区（分区A / 分区B 等），字段：分区编号、负责人、
- * 占地面积、地上/地下建筑面积、计划开始/完成日期。
+ * 地上/地下工程量、地上/地下建筑面积（自动汇总总建筑面积）、计划开始/完成日期。
  */
 
 const {
@@ -66,7 +66,6 @@ const showForm = ref(false)
 const editingBlock = ref<BlockResp | null>(null)
 const formName = ref('')
 const formCode = ref('')
-const formLandArea = ref<number | null>(null)
 const formAbovegroundArea = ref<number | null>(null)
 const formUndergroundArea = ref<number | null>(null)
 const formAbovegroundWorkload = ref<number | null>(null)
@@ -83,7 +82,6 @@ function openCreate() {
   editingBlock.value = null
   formName.value = ''
   formCode.value = ''
-  formLandArea.value = null
   formAbovegroundArea.value = null
   formUndergroundArea.value = null
   formAbovegroundWorkload.value = null
@@ -96,7 +94,6 @@ function openEdit(block: BlockResp) {
   editingBlock.value = block
   formName.value = block.name
   formCode.value = block.code ?? ''
-  formLandArea.value = block.landArea ?? null
   formAbovegroundArea.value = block.abovegroundBuildingArea ?? null
   formUndergroundArea.value = block.undergroundBuildingArea ?? null
   formAbovegroundWorkload.value = block.abovegroundWorkload ?? null
@@ -115,7 +112,6 @@ async function handleFormSubmit() {
   const body = {
     name,
     code: formCode.value.trim() || null,
-    landArea: formLandArea.value,
     abovegroundBuildingArea: formAbovegroundArea.value,
     undergroundBuildingArea: formUndergroundArea.value,
     abovegroundWorkload: formAbovegroundWorkload.value,
@@ -166,16 +162,15 @@ async function handleDelete(block: BlockResp) {
         </button>
       </div>
     </div>
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto px-4">
       <table class="table">
         <thead>
           <tr>
             <th class="w-24">编号</th>
             <th>区块名称</th>
-            <th class="table-num">占地面积（m²）</th>
-            <th class="table-num">总建筑面积（m²）</th>
             <th class="table-num">地上工程量（㎡）</th>
             <th class="table-num">地下工程量（㎡）</th>
+            <th class="table-num">总建筑面积（m²）</th>
             <th class="w-[120px] text-center">操作</th>
           </tr>
         </thead>
@@ -187,16 +182,13 @@ async function handleDelete(block: BlockResp) {
                 <span class="font-medium text-base-content">{{ block.name }}</span>
               </td>
               <td class="table-num">
-                <span class="font-num">{{ fmtArea(block.landArea) }}</span>
-              </td>
-              <td class="table-num">
-                <span class="font-num">{{ fmtArea(totalArea(block)) }}</span>
-              </td>
-              <td class="table-num">
                 <span class="font-num">{{ fmtArea(block.abovegroundWorkload) }}</span>
               </td>
               <td class="table-num">
                 <span class="font-num">{{ fmtArea(block.undergroundWorkload) }}</span>
+              </td>
+              <td class="table-num">
+                <span class="font-num">{{ fmtArea(totalArea(block)) }}</span>
               </td>
               <td>
                 <div class="flex items-center justify-center gap-1">
@@ -216,13 +208,13 @@ async function handleDelete(block: BlockResp) {
             </tr>
           </template>
           <tr v-else-if="isLoadingBlocks">
-            <td colspan="7" class="text-center py-10">
+            <td colspan="6" class="text-center py-10">
               <span class="loading loading-spinner loading-md text-primary" />
             </td>
           </tr>
           <TableEmptyState
             v-else
-            :colspan="7"
+            :colspan="6"
             title="暂无区块"
             description="点击右上角「新建区块」创建第一个施工分区（如 分区A）"
             icon="grid_view"
@@ -256,20 +248,44 @@ async function handleDelete(block: BlockResp) {
           </div>
 
           <div class="fieldset">
-            <label class="fieldset-label">占地面积（m²）</label>
+            <label class="fieldset-label">地上工程量（㎡）</label>
             <label class="input flex w-full items-center gap-2">
               <input
-                :value="formLandArea ?? ''"
+                :value="formAbovegroundWorkload ?? ''"
                 class="w-full bg-transparent outline-none"
                 type="number"
                 min="0"
                 step="0.01"
                 placeholder="0"
                 @input="
-                  (e) => (formLandArea = parseNullableNumber((e.target as HTMLInputElement).value))
+                  (e) =>
+                    (formAbovegroundWorkload = parseNullableNumber(
+                      (e.target as HTMLInputElement).value,
+                    ))
                 "
               />
-              <span class="shrink-0 text-sm text-fg-muted">m²</span>
+              <span class="shrink-0 text-sm text-fg-muted">㎡</span>
+            </label>
+          </div>
+
+          <div class="fieldset">
+            <label class="fieldset-label">地下工程量（㎡）</label>
+            <label class="input flex w-full items-center gap-2">
+              <input
+                :value="formUndergroundWorkload ?? ''"
+                class="w-full bg-transparent outline-none"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0"
+                @input="
+                  (e) =>
+                    (formUndergroundWorkload = parseNullableNumber(
+                      (e.target as HTMLInputElement).value,
+                    ))
+                "
+              />
+              <span class="shrink-0 text-sm text-fg-muted">㎡</span>
             </label>
           </div>
 
@@ -319,48 +335,6 @@ async function handleDelete(block: BlockResp) {
               </span>
               <span class="shrink-0 text-sm text-fg-muted">m²</span>
             </div>
-          </div>
-
-          <div class="fieldset">
-            <label class="fieldset-label">地上工程量（㎡）</label>
-            <label class="input flex w-full items-center gap-2">
-              <input
-                :value="formAbovegroundWorkload ?? ''"
-                class="w-full bg-transparent outline-none"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0"
-                @input="
-                  (e) =>
-                    (formAbovegroundWorkload = parseNullableNumber(
-                      (e.target as HTMLInputElement).value,
-                    ))
-                "
-              />
-              <span class="shrink-0 text-sm text-fg-muted">㎡</span>
-            </label>
-          </div>
-
-          <div class="fieldset">
-            <label class="fieldset-label">地下工程量（㎡）</label>
-            <label class="input flex w-full items-center gap-2">
-              <input
-                :value="formUndergroundWorkload ?? ''"
-                class="w-full bg-transparent outline-none"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0"
-                @input="
-                  (e) =>
-                    (formUndergroundWorkload = parseNullableNumber(
-                      (e.target as HTMLInputElement).value,
-                    ))
-                "
-              />
-              <span class="shrink-0 text-sm text-fg-muted">㎡</span>
-            </label>
           </div>
         </div>
 

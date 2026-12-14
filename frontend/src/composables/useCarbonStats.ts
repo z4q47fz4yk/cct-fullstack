@@ -1,8 +1,28 @@
 import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { useProjectContext } from '@/composables/useProjectContext'
-import { getResourceUsageCarbonStatsQuery } from '@/client/@pinia/colada.gen'
-import type { CarbonUsageStat, ResourceCategory } from '@/client/types.gen'
+import {
+  getResourceUsageCarbonScopeStatsQuery,
+  getResourceUsageCarbonStatsQuery,
+} from '@/client/@pinia/colada.gen'
+import type {
+  CarbonScopeStat,
+  CarbonUsageStat,
+  ResourceCategory,
+  UsageType,
+} from '@/client/types.gen'
+
+/** 空间筛选范围：空 = 项目整体；blockId = 区块（含其下楼栋）；buildingId = 单楼栋 */
+export interface CarbonScopeFilter {
+  blockId?: number | null
+  buildingId?: number | null
+}
+
+export interface UseCarbonStatsOptions {
+  granularity?: () => CarbonGranularity
+  usageType?: UsageType | (() => UsageType)
+  scope?: () => CarbonScopeFilter
+}
 
 export interface CategoryEmission {
   category: ResourceCategory
@@ -53,23 +73,42 @@ export type CarbonGranularity = 'day' | 'week' | 'month'
  * 服务端按 (资源 × 粒度) SQL 聚合（只读 usage 表，ACTUAL/PLANNED 独立），
  * 客户端仅做二次分组（类别 / 按月 / 资源 / 交叉）。
  *
- * granularitySource：可选函数/Ref，返回当前聚合粒度（day/week/month）。
- * 粒度变化时 @pinia/colada 的 cache key 随之变化并自动重新请求。
+ * granularitySource：可选函数/Ref，返回当前聚合粒度（day/week/month），
+ * 或直接传入 UseCarbonStatsOptions（粒度 / 口径 / 空间范围）。
+ * 粒度、口径或空间范围变化时 @pinia/colada 的 cache key 随之变化并自动重新请求。
  * 缺省恒为 month（既有页面零改动）。
  *
  * 404 检测：接口返回 404 时 isNotFound 为 true（页面层负责跳转）
  */
-export function useCarbonStats(granularitySource?: () => CarbonGranularity) {
+export function useCarbonStats(
+  granularityOrOptions?: (() => CarbonGranularity) | UseCarbonStatsOptions,
+  scopeSource?: () => CarbonScopeFilter,
+) {
   const { currentProjectId } = useProjectContext()
+  const options: UseCarbonStatsOptions =
+    typeof granularityOrOptions === 'function'
+      ? { granularity: granularityOrOptions, scope: scopeSource }
+      : (granularityOrOptions ?? {})
 
   const granularity = computed<CarbonGranularity>(() =>
-    granularitySource ? granularitySource() : 'month',
+    options.granularity ? options.granularity() : 'month',
   )
+  const usageType = computed<UsageType>(() =>
+    typeof options.usageType === 'function'
+      ? options.usageType()
+      : (options.usageType ?? 'ACTUAL'),
+  )
+  const scope = computed<CarbonScopeFilter>(() => options.scope?.() ?? {})
 
   const { state, asyncStatus, error, refresh } = useQuery(() =>
     getResourceUsageCarbonStatsQuery({
       path: { project_id: currentProjectId.value! },
-      query: { usageType: 'ACTUAL', granularity: granularity.value },
+      query: {
+        usageType: usageType.value,
+        granularity: granularity.value,
+        blockId: scope.value.blockId ?? undefined,
+        buildingId: scope.value.buildingId ?? undefined,
+      },
     }),
   )
 
@@ -140,7 +179,15 @@ export function useCarbonStats(granularitySource?: () => CarbonGranularity) {
       if (!monthMap.has(x.month)) {
         monthMap.set(x.month, {
           monthIndex: x.monthIndex,
-          byCategory: { labor: 0, machinery: 0, material: 0, transport: 0, others: 0 },
+          byCategory: {
+            labor: 0,
+            machinery: 0,
+            material: 0,
+            transport: 0,
+            others: 0,
+            temporary_facility: 0,
+            carbon_price: 0,
+          },
         })
       }
       const entry = monthMap.get(x.month)!
@@ -231,4 +278,27 @@ export function useCarbonStats(granularitySource?: () => CarbonGranularity) {
     error,
     refresh,
   }
+}
+
+/**
+ * 空间维度（项目-区块-楼栋）碳排放统计 composable
+ *
+ * 数据源：GET /projects/{project_id}/resource-usage/stats/carbon-by-scope
+ * 返回项目内全部区块/楼栋（含零排放补零行）及未关联工序的碳排放与成本。
+ */
+export function useCarbonScopeStats(usageTypeSource?: () => UsageType) {
+  const { currentProjectId } = useProjectContext()
+  const usageType = computed<UsageType>(() => usageTypeSource?.() ?? 'ACTUAL')
+
+  const { state, asyncStatus, error, refresh } = useQuery(() =>
+    getResourceUsageCarbonScopeStatsQuery({
+      path: { project_id: currentProjectId.value! },
+      query: { usageType: usageType.value },
+    }),
+  )
+
+  const items = computed<CarbonScopeStat[]>(() => state.value?.data?.items ?? [])
+  const isLoading = computed(() => asyncStatus.value === 'loading')
+
+  return { items, isLoading, error, refresh }
 }

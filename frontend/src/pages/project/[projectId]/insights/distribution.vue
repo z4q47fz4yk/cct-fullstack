@@ -14,7 +14,7 @@ definePage({
     title: '碳排放计算',
     description: '按标签切片统计碳排与成本占比',
     icon: 'donut_small',
-    showInNav: true,
+    showInNav: false,
     parentName: '/project/[projectId]/insights',
     group: '评价阶段',
     navOrder: 1,

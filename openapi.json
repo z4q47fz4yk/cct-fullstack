@@ -1918,6 +1918,1088 @@
         }
       }
     },
+    "/projects/{project_id}/plan-task/stats": {
+      "get": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "获取计划进度统计",
+        "description": "获取项目计划进度的整体统计信息，包括总任务数、总工期、关键路径工期",
+        "operationId": "get_plan_schedule_stats",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleStats"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/plan-task": {
+      "get": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "计划任务列表",
+        "description": "列出计划任务条目，支持分页、按名称查找，可按需携带直接标签",
+        "operationId": "list_plan_tasks",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "name": "block_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Block Id"
+            }
+          },
+          {
+            "name": "building_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Building Id"
+            }
+          },
+          {
+            "name": "include_tags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Tags"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 10,
+              "title": "Per Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResp_TaskWithTagsResp_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "创建计划任务",
+        "description": "创建新计划任务，可指定前置任务ID列表建立依赖关系",
+        "operationId": "create_plan_task",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "前置任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "任务编码重复或数据完整性错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__ConflictResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/plan-task/{id}": {
+      "get": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "获取单个计划任务",
+        "operationId": "get_plan_task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "更新计划任务",
+        "description": "部分更新计划任务信息",
+        "operationId": "update_plan_task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResp"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "任务编码重复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__ConflictResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "删除计划任务",
+        "description": "删除计划任务，如果被其他任务依赖则返回409冲突",
+        "operationId": "delete_plan_task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "计划任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "任务被其他任务依赖，无法删除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__ConflictResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/plan-task/{id}/predecessors": {
+      "get": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "获取计划任务的前置依赖列表",
+        "operationId": "get_plan_task_predecessors",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskDependencyInfo"
+                  },
+                  "title": "Response Get Plan Task Predecessors"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "添加计划任务前置依赖",
+        "operationId": "add_plan_task_predecessor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPredecessorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDependencyInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务或前置任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "前置依赖已存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__ConflictResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "自引用或循环依赖验证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableResp"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResp"
+                    }
+                  ],
+                  "title": "Response 422 Add Plan Task Predecessor"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/plan-task/{id}/predecessors/{predecessor_id}": {
+      "delete": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "删除计划任务前置依赖",
+        "operationId": "remove_plan_task_predecessor",
+        "parameters": [
+          {
+            "name": "predecessor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Predecessor Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "计划任务或前置依赖不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "更新计划任务前置依赖",
+        "description": "部分更新前置依赖的依赖类型或滞后天数（lag 可为负数）",
+        "operationId": "update_plan_task_predecessor",
+        "parameters": [
+          {
+            "name": "predecessor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Predecessor Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskDependencyUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDependencyInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务或前置依赖不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "字段校验失败（如显式传 null）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableResp"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResp"
+                    }
+                  ],
+                  "title": "Response 422 Update Plan Task Predecessor"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/plan-task/{id}/available-predecessors": {
+      "get": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "获取计划可选前置任务列表",
+        "operationId": "get_plan_available_predecessors",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskSummary"
+                  },
+                  "title": "Response Get Plan Available Predecessors"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/plan-task/{task_id}/tags": {
+      "get": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "获取计划任务的标签",
+        "operationId": "get_plan_task_tags",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagResp"
+                  },
+                  "title": "Response Get Plan Task Tags"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "替换式设置计划任务的标签",
+        "operationId": "set_plan_task_tags",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskTagAssignReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagResp"
+                  },
+                  "title": "Response Set Plan Task Tags"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "标签不存在/不属于当前项目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__ConflictResp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/plan-task/{task_id}/tags/{tag_id}": {
+      "post": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "为计划任务新增标签关联（幂等）",
+        "operationId": "add_plan_task_tag",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tag Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagResp"
+                  },
+                  "title": "Response Add Plan Task Tag"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "计划任务不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "标签不存在/不属于当前项目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__ConflictResp"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plan-task"
+        ],
+        "summary": "删除计划任务的标签关联（幂等）",
+        "operationId": "remove_plan_task_tag",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tag Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "计划任务或标签不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/src__routers__plan_task__NotFoundResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{project_id}/resource": {
       "get": {
         "tags": [
@@ -2619,6 +3701,42 @@
               "title": "Enddate"
             },
             "description": "结束日期（不含）"
+          },
+          {
+            "name": "blockId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "区块ID（含该区块直挂工序及其下楼栋的工序）",
+              "title": "Blockid"
+            },
+            "description": "区块ID（含该区块直挂工序及其下楼栋的工序）"
+          },
+          {
+            "name": "buildingId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "楼栋ID（仅该楼栋的工序，优先于 blockId）",
+              "title": "Buildingid"
+            },
+            "description": "楼栋ID（仅该楼栋的工序，优先于 blockId）"
           }
         ],
         "responses": {
@@ -2628,6 +3746,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CarbonStatsResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/resource-usage/stats/carbon-by-scope": {
+      "get": {
+        "tags": [
+          "carbon"
+        ],
+        "summary": "空间维度碳排放统计",
+        "description": "按项目-区块-楼栋空间层级聚合碳排放与成本（含零排放的区块/楼栋）。工序直挂区块计入区块级，关联楼栋计入楼栋级，未关联工序计入项目级（unassigned）。",
+        "operationId": "get_resource_usage_carbon_scope_stats",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "usageType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "使用类型过滤：ACTUAL / PLANNED",
+              "title": "Usagetype"
+            },
+            "description": "使用类型过滤：ACTUAL / PLANNED"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarbonScopeStatsResp"
                 }
               }
             }
@@ -10490,6 +11662,110 @@
         "title": "BuildingUpdate",
         "description": "更新楼栋请求 Schema。\n\nname 为 NOT NULL 数据库字段，使用 ``Annotated[T, Field(default=None)]`` 并\n通过 ``reject_explicit_none`` 拒绝显式 null；\n其余字段为 DB nullable，显式 null 表示清空\n（block_id 传 null 即解除区块关联）。"
       },
+      "CarbonScopeStat": {
+        "properties": {
+          "scopeType": {
+            "type": "string",
+            "title": "Scopetype",
+            "description": "空间类型：block（工序直挂区块）/ building（工序关联楼栋）/ unassigned（未关联）"
+          },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockid",
+            "description": "所属区块ID"
+          },
+          "buildingId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingid",
+            "description": "楼栋ID"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "空间名称"
+          },
+          "resourceId": {
+            "type": "integer",
+            "title": "Resourceid",
+            "description": "资源ID"
+          },
+          "resourceName": {
+            "type": "string",
+            "title": "Resourcename",
+            "description": "资源名称"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ResourceCategory",
+            "description": "资源类别"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket",
+            "description": "水电桶标记 water/electricity（非水电为 null）"
+          },
+          "emission": {
+            "type": "number",
+            "title": "Emission",
+            "description": "碳排放量（kgCO2e，可为负）"
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "description": "成本（元）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scopeType",
+          "name",
+          "resourceId",
+          "resourceName",
+          "category",
+          "emission",
+          "cost"
+        ],
+        "title": "CarbonScopeStat",
+        "description": "空间维度（区块 / 楼栋 / 项目级未关联）× 资源的碳排放汇总。"
+      },
+      "CarbonScopeStatsResp": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CarbonScopeStat"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "按空间 × 资源聚合的碳排放记录"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CarbonScopeStatsResp",
+        "description": "空间维度碳排放统计响应（含零排放的区块/楼栋，便于前端完整展示结构树）。"
+      },
       "CarbonStatsResp": {
         "properties": {
           "items": {
@@ -12952,6 +14228,18 @@
             "title": "Description",
             "description": "项目描述"
           },
+          "image_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Data",
+            "description": "项目图片（data URL / base64）"
+          },
           "land_area": {
             "anyOf": [
               {
@@ -13255,6 +14543,19 @@
             ],
             "title": "Construction Carbon Emission Limit",
             "description": "施工阶段总碳排放量限额（tCO₂e）"
+          },
+          "total_cost_limit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Limit",
+            "description": "施工阶段总成本指标（万元）"
           },
           "housing_resource_id": {
             "anyOf": [
@@ -13359,6 +14660,18 @@
             "title": "Description",
             "description": "项目描述"
           },
+          "image_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Data",
+            "description": "项目图片（data URL / base64）"
+          },
           "land_area": {
             "anyOf": [
               {
@@ -13662,6 +14975,19 @@
             ],
             "title": "Construction Carbon Emission Limit",
             "description": "施工阶段总碳排放量限额（tCO₂e）"
+          },
+          "total_cost_limit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Limit",
+            "description": "施工阶段总成本指标（万元）"
           },
           "housing_resource_id": {
             "anyOf": [
@@ -13793,6 +15119,18 @@
             "title": "Description",
             "description": "项目描述"
           },
+          "image_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Data",
+            "description": "项目图片（data URL / base64）"
+          },
           "land_area": {
             "anyOf": [
               {
@@ -14097,6 +15435,19 @@
             "title": "Construction Carbon Emission Limit",
             "description": "施工阶段总碳排放量限额（tCO₂e）"
           },
+          "total_cost_limit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Limit",
+            "description": "施工阶段总成本指标（万元）"
+          },
           "housing_resource_id": {
             "anyOf": [
               {
@@ -14166,7 +15517,9 @@
           "machinery",
           "material",
           "transport",
-          "others"
+          "others",
+          "temporary_facility",
+          "carbon_price"
         ],
         "title": "ResourceCategory"
       },
@@ -16318,14 +17671,22 @@
           "code": {
             "type": "string",
             "maxLength": 20,
+            "minLength": 1,
             "title": "Code",
-            "description": "任务编码，如 TC-001"
+            "description": "工序编码（自定义，如 TC-001）"
           },
           "description": {
             "type": "string",
             "maxLength": 500,
             "title": "Description",
             "description": "任务详细描述",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Category",
+            "description": "任务类别（自由文本，如：土建、安装、装饰）",
             "default": ""
           },
           "completed": {
@@ -16335,6 +17696,12 @@
             "title": "Completed",
             "description": "完成度 0-1",
             "default": 0.0
+          },
+          "sortOrder": {
+            "type": "integer",
+            "title": "Sortorder",
+            "description": "排序号（越小越靠前）",
+            "default": 0
           },
           "predecessorIds": {
             "anyOf": [
@@ -16351,17 +17718,20 @@
             "title": "Predecessorids",
             "description": "前置任务ID列表"
           },
-          "blockId": {
+          "blockIds": {
             "anyOf": [
               {
-                "type": "integer"
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Blockid",
-            "description": "关联区块ID（可选）"
+            "title": "Blockids",
+            "description": "关联区块ID列表（可多选）"
           },
           "buildingId": {
             "anyOf": [
@@ -16379,10 +17749,11 @@
         "type": "object",
         "required": [
           "name",
-          "duration"
+          "duration",
+          "code"
         ],
         "title": "TaskCreate",
-        "description": "创建任务请求 Schema - 继承 TaskBase，添加带默认值的字段"
+        "description": "创建任务请求 Schema - 继承 TaskBase，编码必填自定义，其余带默认值"
       },
       "TaskDependencyInfo": {
         "properties": {
@@ -16746,22 +18117,28 @@
             "title": "Description",
             "description": "任务详细描述"
           },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "description": "任务类别"
+          },
           "completed": {
             "type": "number",
             "title": "Completed",
             "description": "完成度 0-1"
           },
-          "blockId": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Blockid",
-            "description": "关联区块ID（未关联为 null）"
+          "sortOrder": {
+            "type": "integer",
+            "title": "Sortorder",
+            "description": "排序号（越小越靠前）"
+          },
+          "blockIds": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Blockids",
+            "description": "关联区块ID列表"
           },
           "buildingId": {
             "anyOf": [
@@ -16793,8 +18170,9 @@
           "id",
           "code",
           "description",
+          "category",
           "completed",
-          "blockId",
+          "sortOrder",
           "buildingId",
           "predecessors"
         ],
@@ -16917,8 +18295,9 @@
           "code": {
             "type": "string",
             "maxLength": 20,
+            "minLength": 1,
             "title": "Code",
-            "description": "任务编码，如 TC-001"
+            "description": "工序编码（自定义，如 TC-001）"
           },
           "name": {
             "type": "string",
@@ -16934,12 +18313,23 @@
             "title": "Duration",
             "description": "工期（天），最小0.5天"
           },
+          "category": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Category",
+            "description": "任务类别（自由文本，如：土建、安装、装饰）"
+          },
           "completed": {
             "type": "number",
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Completed",
             "description": "完成度 0-1"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "title": "Sortorder",
+            "description": "排序号（越小越靠前）"
           },
           "description": {
             "anyOf": [
@@ -16954,17 +18344,20 @@
             ],
             "title": "Description"
           },
-          "blockId": {
+          "blockIds": {
             "anyOf": [
               {
-                "type": "integer"
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Blockid",
-            "description": "关联区块ID（null 解除关联）"
+            "title": "Blockids",
+            "description": "关联区块ID列表（空数组清空关联）"
           },
           "buildingId": {
             "anyOf": [
@@ -17026,22 +18419,28 @@
             "title": "Description",
             "description": "任务详细描述"
           },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "description": "任务类别"
+          },
           "completed": {
             "type": "number",
             "title": "Completed",
             "description": "完成度 0-1"
           },
-          "blockId": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Blockid",
-            "description": "关联区块ID（未关联为 null）"
+          "sortOrder": {
+            "type": "integer",
+            "title": "Sortorder",
+            "description": "排序号（越小越靠前）"
+          },
+          "blockIds": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Blockids",
+            "description": "关联区块ID列表"
           },
           "buildingId": {
             "anyOf": [
@@ -17086,8 +18485,9 @@
           "id",
           "code",
           "description",
+          "category",
           "completed",
-          "blockId",
+          "sortOrder",
           "buildingId",
           "predecessors",
           "isCritical"
@@ -17558,6 +18958,36 @@
           "detail"
         ],
         "title": "NotFoundResp"
+      },
+      "src__routers__plan_task__ConflictResp": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "错误详情信息"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ConflictResp",
+        "description": "409 冲突错误响应 Schema"
+      },
+      "src__routers__plan_task__NotFoundResp": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "错误详情"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "NotFoundResp",
+        "description": "404 错误响应 Schema"
       },
       "src__routers__resource__NotFoundResp": {
         "properties": {

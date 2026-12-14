@@ -26,6 +26,8 @@ RESOURCE_CATEGORY_LABEL: dict[str, str] = {
     "material": "材料",
     "transport": "运输",
     "others": "其他",
+    "temporary_facility": "临时设施",
+    "carbon_price": "碳价",
 }
 
 #: 资源分类中文显示名 → code（``RESOURCE_CATEGORY_LABEL`` 的反向索引）。
@@ -54,6 +56,8 @@ DEFAULT_PROJECT_TAGS: list[str] = [
         "material",
         "transport",
         "others",
+        "temporary_facility",
+        "carbon_price",
     )
 ]
 

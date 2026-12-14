@@ -13,7 +13,7 @@ definePage({
     title: '计划践行度',
     description: '以计划编制保存的施工计划基线为基准，对比实际施工数据',
     icon: 'fact_check',
-    showInNav: true,
+    showInNav: false,
     parentName: '/project/[projectId]/insights',
     group: '评价阶段',
     navOrder: 2,

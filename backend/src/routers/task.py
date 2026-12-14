@@ -12,14 +12,13 @@ from src.dependencies.public.session import get_db_session
 from src.dependencies.task import (
     get_task,
     get_task_assembler,
-    get_task_code_service,
     get_task_dependency_service,
     get_task_scheduler_service,
 )
 from src.models.block import Block
 from src.models.building import Building
 from src.models.tag import Tag, TaskTag
-from src.models.task import Task, TaskDependency
+from src.models.task import Task, TaskBlock, TaskDependency
 from src.schemas.public.pagination import ListResp
 from src.schemas.tag import TagResp
 from src.schemas.task import (
@@ -37,7 +36,6 @@ from src.schemas.task import (
     ValidationErrorResp,
 )
 from src.services.task_assembler import TaskAssembler
-from src.services.task_code import TaskCodeService
 from src.services.task_dependency import TaskDependencyService
 from src.services.task_scheduler import TaskSchedulerService, calculate_critical_path
 from src.utils.db_errors import is_unique_violation
@@ -69,17 +67,26 @@ type PageParam = tuple[int, int]
 async def _ensure_scope_refs_in_project(
     session: AsyncSession,
     project_id: int,
-    block_id: int | None,
+    block_ids: list[int] | None,
     building_id: int | None,
-) -> None:
-    """校验工序关联的区块/楼栋存在且属于当前项目，否则 404。"""
-    if block_id is not None:
+) -> list[int]:
+    """校验工序关联的区块/楼栋存在且属于当前项目，否则 404。
+
+    返回去重后的区块 ID 列表（保持传入顺序）。
+    """
+    deduped_blocks = list(dict.fromkeys(block_ids or []))
+    if deduped_blocks:
         stmt = project_filter(
-            select(Block).where(col(Block.id) == block_id), Block, project_id
+            select(Block.id).where(col(Block.id).in_(deduped_blocks)),
+            Block,
+            project_id,
         )
-        if (await session.exec(stmt)).first() is None:
+        found = set((await session.exec(stmt)).all())
+        missing = set(deduped_blocks) - found
+        if missing:
             raise HTTPException(
-                status_code=404, detail=f"区块 ID {block_id} 不存在或不属于当前项目"
+                status_code=404,
+                detail=f"区块 ID {sorted(missing)} 不存在或不属于当前项目",
             )
     if building_id is not None:
         stmt = project_filter(
@@ -92,6 +99,49 @@ async def _ensure_scope_refs_in_project(
                 status_code=404,
                 detail=f"楼栋 ID {building_id} 不存在或不属于当前项目",
             )
+    return deduped_blocks
+
+
+async def _get_block_ids_map(
+    session: AsyncSession, task_ids: list[int], project_id: int
+) -> dict[int, list[int]]:
+    """批量查询工序关联的区块 ID（避免 N+1）。"""
+    if not task_ids:
+        return {}
+    rows = (
+        await session.exec(
+            select(TaskBlock.task_id, TaskBlock.block_id)
+            .where(
+                TaskBlock.project_id == project_id,
+                col(TaskBlock.task_id).in_(task_ids),
+            )
+            .order_by(col(TaskBlock.block_id).asc())
+        )
+    ).all()
+    out: dict[int, list[int]] = {}
+    for task_id, block_id in rows:
+        out.setdefault(task_id, []).append(block_id)
+    return out
+
+
+async def _replace_task_blocks(
+    session: AsyncSession, task_id: int, project_id: int, block_ids: list[int]
+) -> None:
+    """整体替换工序的区块关联。"""
+    existing = (
+        await session.exec(
+            select(TaskBlock).where(
+                TaskBlock.project_id == project_id,
+                TaskBlock.task_id == task_id,
+            )
+        )
+    ).all()
+    for row in existing:
+        await session.delete(row)
+    for bid in block_ids:
+        session.add(
+            TaskBlock(project_id=project_id, task_id=task_id, block_id=bid)
+        )
 
 
 # =============================================================================
@@ -169,7 +219,14 @@ async def list_tasks(
         if name is not None:
             s = s.filter(col(Task.name).contains(name))
         if block_id is not None:
-            s = s.filter(col(Task.block_id) == block_id)
+            s = s.filter(
+                col(Task.id).in_(
+                    select(TaskBlock.task_id).where(
+                        TaskBlock.project_id == project.id,
+                        TaskBlock.block_id == block_id,
+                    )
+                )
+            )
         if building_id is not None:
             s = s.filter(col(Task.building_id) == building_id)
         return s
@@ -179,8 +236,8 @@ async def list_tasks(
     stmt = project_filter(stmt, Task, project.id)
     stmt_count = project_count_filter(stmt_count, Task, project.id)
 
-    # 稳定排序，保证分页间不漂移
-    stmt = stmt.order_by(col(Task.id).asc())
+    # 默认按自定义排序号升序，id 升序兜底保证分页稳定
+    stmt = stmt.order_by(col(Task.sort_order).asc(), col(Task.id).asc())
     stmt = paginate(stmt)
 
     items = (await session.exec(stmt)).all()
@@ -189,16 +246,20 @@ async def list_tasks(
     # 一次性计算关键路径，优化性能
     critical_ids = await scheduler.get_critical_task_ids(session, project.id)
 
-    # 批量获取所有任务的前置依赖
+    # 批量获取所有任务的前置依赖与关联区块
     task_ids = [t.id for t in items if t.id is not None]
     predecessors_map = await dep_service.get_predecessors_map(
         session, task_ids, project.id
     )
+    block_ids_map = await _get_block_ids_map(session, task_ids, project.id)
 
-    # 转换任务列表，添加 is_critical 和 predecessors 字段
+    # 转换任务列表，添加 is_critical、predecessors 和 blockIds 字段
     task_resps = [
         assembler.build_task_response(
-            t, t.id in critical_ids, predecessors_map.get(t.id, [])
+            t,
+            t.id in critical_ids,
+            predecessors_map.get(t.id, []),
+            block_ids_map.get(t.id, []),
         )
         for t in items
     ]
@@ -260,8 +321,11 @@ async def get_task_endpoint(
         session, [cast(int, task.id)], project.id
     )
     predecessors = predecessors_map.get(task.id, [])
+    block_ids_map = await _get_block_ids_map(session, [cast(int, task.id)], project.id)
 
-    return assembler.build_task_response(task, None, predecessors)
+    return assembler.build_task_response(
+        task, None, predecessors, block_ids_map.get(cast(int, task.id), [])
+    )
 
 
 @router.post(
@@ -278,7 +342,6 @@ async def get_task_endpoint(
 async def create_task(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     project: CurrentProject,
-    code_service: Annotated[TaskCodeService, Depends(get_task_code_service)],
     assembler: Annotated[TaskAssembler, Depends(get_task_assembler)],
     dep_service: Annotated[TaskDependencyService, Depends(get_task_dependency_service)],
     task: TaskCreate,
@@ -287,16 +350,12 @@ async def create_task(
     predecessor_ids = task.predecessor_ids
 
     # 校验关联区块/楼栋属于当前项目
-    await _ensure_scope_refs_in_project(
-        session, project.id, task.block_id, task.building_id
+    block_ids = await _ensure_scope_refs_in_project(
+        session, project.id, task.block_ids, task.building_id
     )
 
-    # 如果 code 未提供，自动生成
-    if not task.code:
-        task.code = await code_service.generate_task_code(session)
-
-    # 创建任务模型（排除 predecessor_ids）
-    task_data = task.model_dump(exclude={"predecessor_ids"})
+    # 创建任务模型（排除 predecessor_ids / block_ids 关联字段）
+    task_data = task.model_dump(exclude={"predecessor_ids", "block_ids"})
     task_data["project_id"] = project.id
     db_task = Task.model_validate(task_data)
 
@@ -314,6 +373,10 @@ async def create_task(
 
     if TYPE_CHECKING:
         assert db_task.id
+
+    if block_ids:
+        await _replace_task_blocks(session, db_task.id, project.id, block_ids)
+        await session.commit()
 
     # 如果提供了前置任务ID，创建依赖关系
     if predecessor_ids:
@@ -346,7 +409,9 @@ async def create_task(
     )
     predecessors = predecessors_map.get(db_task.id, [])
 
-    return assembler.build_task_response(db_task, None, predecessors)
+    return assembler.build_task_response(
+        db_task, None, predecessors, block_ids
+    )
 
 
 @router.put(
@@ -367,16 +432,30 @@ async def update_task(
     assembler: Annotated[TaskAssembler, Depends(get_task_assembler)],
     task_update: TaskUpdate,
 ):
-    # 显式关联新区块/楼栋时校验其属于当前项目（null 表示解除关联，无需校验）
+    # 显式关联新区块/楼栋时校验其属于当前项目（null / [] 表示清空关联，无需校验）
     update_data = task_update.model_dump(exclude_unset=True)
-    await _ensure_scope_refs_in_project(
-        session,
-        project.id,
-        update_data.get("block_id"),
-        update_data.get("building_id"),
-    )
+    raw_block_ids = update_data.pop("block_ids", None)
+    new_block_ids: list[int] | None = None
+    if "block_ids" in task_update.model_fields_set:
+        new_block_ids = await _ensure_scope_refs_in_project(
+            session,
+            project.id,
+            raw_block_ids or [],
+            None,
+        )
+    if "building_id" in update_data:
+        await _ensure_scope_refs_in_project(
+            session,
+            project.id,
+            None,
+            update_data.get("building_id"),
+        )
 
     task.sqlmodel_update(update_data)
+    if new_block_ids is not None:
+        await _replace_task_blocks(
+            session, cast(int, task.id), project.id, new_block_ids
+        )
     session.add(task)
     try:
         await session.commit()
@@ -393,7 +472,10 @@ async def update_task(
     await session.refresh(task)
 
     # 单条更新不重算关键路径（isCritical 由列表接口提供），避免每次编辑触发全图 CPM
-    return assembler.build_task_response(task, None)
+    block_ids_map = await _get_block_ids_map(session, [cast(int, task.id)], project.id)
+    return assembler.build_task_response(
+        task, None, block_ids=block_ids_map.get(cast(int, task.id), [])
+    )
 
 
 @router.delete(

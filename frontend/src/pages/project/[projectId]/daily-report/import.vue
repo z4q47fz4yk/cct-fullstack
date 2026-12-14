@@ -8,7 +8,7 @@ import { useProjectContext } from '@/composables/useProjectContext'
 import { useUsageDateType } from '@/composables/useUsageDateType'
 import { useCapabilities } from '@/composables/useCapabilities'
 import ReportSteps from '@/components/daily-report/ReportSteps.vue'
-import PageHead from '@/components/common/PageHead.vue'
+import DatePicker from '@/components/common/DatePicker.vue'
 import type { ResourceCategory } from '@/client'
 import { categoryConfigMap } from '@/types/resource'
 
@@ -139,7 +139,6 @@ function goToReview() {
 
 <template>
   <div class="p-6 pb-24">
-    <PageHead title="导入日报" subtitle="上传施工日报，系统自动解析资源使用数据" />
     <ReportSteps :current="1" />
 
     <!-- 通栏两列：左卡上传 / 右卡解析结果 -->
@@ -174,7 +173,7 @@ function goToReview() {
 
             <fieldset class="fieldset">
               <legend class="fieldset-legend">使用日期</legend>
-              <input v-model="usageDate" type="date" class="input w-full" :disabled="isLoading" />
+              <DatePicker v-model="usageDate" :disabled="isLoading" aria-label="使用日期" />
             </fieldset>
 
             <!-- 解析配置选择：默认使用内置配置；有 AI 生成的配置时可选用 -->

@@ -54,11 +54,10 @@ def get_service(
     response_model=ResourceUsageBatchResp,
     status_code=201,
     responses={
-        409: {"model": ConflictResp, "description": "同一任务同一天同一资源已存在记录"},
         422: {"model": ConflictResp, "description": "关联的工序/资源不存在"},
     },
     summary="Batch Create Resource Usage",
-    description="批量创建手动录入的资源使用记录",
+    description="批量创建资源使用记录（未匹配工序/资源按名称自动创建，允许同日重复）",
 )
 async def batch_create_resource_usage_endpoint(
     data: ResourceUsageBatchCreate,

@@ -4,8 +4,10 @@
  *
  * 职责：根据 startDay / duration 在时间轴上定位条形。
  * 不关心业务含义（关键路径、完成度等），所有语义信息由调用方通过 label / color / meta / tooltipFormatter 注入。
+ * 无外框、宽度自适应；Y 轴标签超宽省略，X 轴刻度自动取整且防重叠。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
@@ -18,19 +20,6 @@ use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 // ──── 类型 ────────────────────────────────────────────────
 
-/**
- * M 泛型：调用方自行决定 meta 的形状
- *
- * 用法示例：
- * ```ts
- * interface MyMeta {
- *   工序代号: string
- *   完成度: number
- *   是否关键路径: boolean
- *   备注: string
- * }
- * ```
- */
 export interface GanttChartItem<M = unknown> {
   /** Y 轴标签（调用方拼装，组件原样展示） */
   label: string
@@ -51,8 +40,12 @@ export interface GanttChartProps<M = unknown> {
   tooltipFormatter?: (item: GanttChartItem<M>) => string
   /** 条形宽度百分比，默认 60% */
   barWidth?: string
-  /** Y 轴标签最大宽度（px），用于 grid.left 自适应 */
+  /** Y 轴标签最大宽度（px），不传则按容器宽度自适应 */
   labelWidth?: number
+  /** 容器高度类名，默认 h-80 md:h-96 */
+  heightClass?: string
+  /** 单屏最多展示的工序行数，超出时启用纵向滚动，默认 10 */
+  maxVisibleRows?: number
 }
 
 // ──── Props ───────────────────────────────────────────────
@@ -62,16 +55,39 @@ const {
   totalDays,
   tooltipFormatter,
   barWidth = '60%',
-  labelWidth = 120,
+  labelWidth,
+  heightClass = 'h-80 md:h-96',
+  maxVisibleRows = 10,
 } = defineProps<GanttChartProps>()
 
-// ──── 计算 ────────────────────────────────────────────────
+// ──── 自适应标签宽度 ──────────────────────────────────────
+
+const containerEl = ref<HTMLElement | null>(null)
+const containerWidth = ref(0)
+useResizeObserver(containerEl, (entries) => {
+  containerWidth.value = entries[0]?.contentRect.width ?? 0
+})
+
+const effectiveLabelWidth = computed(() => {
+  if (labelWidth && labelWidth > 0) return labelWidth
+  if (containerWidth.value <= 0) return 160
+  return Math.min(200, Math.max(96, Math.round(containerWidth.value * 0.22)))
+})
+
+// ──── X 轴刻度（按绘图区像素宽度自适应，目标约 52px/刻度） ────
 
 const xAxisInterval = computed(() => {
-  if (totalDays <= 30) return 5
-  if (totalDays <= 60) return 10
-  if (totalDays <= 90) return 15
-  return 20
+  const days = Math.max(1, totalDays)
+  const plotWidth =
+    containerWidth.value > 0
+      ? Math.max(200, containerWidth.value - effectiveLabelWidth.value - 40)
+      : 900
+  const maxTicks = Math.max(6, Math.floor(plotWidth / 52))
+  const rawStep = days / maxTicks
+  const mag = 10 ** Math.floor(Math.log10(rawStep))
+  const norm = rawStep / mag
+  const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10
+  return nice * mag
 })
 
 interface GanttBarData {
@@ -86,9 +102,12 @@ const chartOption = computed(() => {
   const barData = items.map((i) => ({
     value: i.duration,
     itemStyle: { color: i.color },
-    item: i, // 原始引用，tooltip formatter 直接取用
+    item: i,
   }))
   const themeColors = getThemeColors()
+  const needScroll = items.length > maxVisibleRows
+  const endPct = Math.min(100, (maxVisibleRows / Math.max(1, items.length)) * 100)
+  const spanPct = (maxVisibleRows / Math.max(1, items.length)) * 100
   return {
     tooltip: {
       trigger: 'item' as const,
@@ -100,18 +119,58 @@ const chartOption = computed(() => {
         return tooltipFormatter(item)
       },
     },
+    dataZoom: needScroll
+      ? [
+          {
+            type: 'slider' as const,
+            yAxisIndex: 0,
+            right: 4,
+            top: 16,
+            bottom: 36,
+            width: 10,
+            start: 0,
+            end: endPct,
+            minSpan: spanPct,
+            maxSpan: spanPct,
+            borderColor: 'transparent',
+            backgroundColor: 'color-mix(in oklch, var(--color-base-content) 6%, transparent)',
+            fillerColor: 'color-mix(in oklch, var(--color-primary) 25%, transparent)',
+            handleStyle: { color: themeColors.primary, borderColor: 'transparent' },
+            moveHandleStyle: { color: themeColors.primary },
+            showDetail: false,
+          },
+          {
+            type: 'inside' as const,
+            yAxisIndex: 0,
+            start: 0,
+            end: endPct,
+            minSpan: spanPct,
+            maxSpan: spanPct,
+            zoomOnMouseWheel: false,
+            moveOnMouseWheel: true,
+          },
+        ]
+      : [],
     grid: {
-      left: labelWidth,
-      right: 20,
-      top: 20,
-      bottom: 30,
+      left: 8,
+      right: needScroll ? 30 : 24,
+      top: 16,
+      bottom: 32,
+      containLabel: true,
     },
     xAxis: {
       type: 'value' as const,
       min: 0,
-      max: totalDays,
+      max: Math.max(1, totalDays),
       interval: xAxisInterval.value,
-      axisLabel: { formatter: (v: number) => `第${v}天` },
+      name: '天',
+      nameTextStyle: { color: themeColors.label, fontSize: 11 },
+      axisLabel: {
+        color: themeColors.label,
+        fontSize: 11,
+        hideOverlap: true,
+        formatter: (v: number) => `${v}`,
+      },
       axisLine: { lineStyle: { color: themeColors.axis } },
       axisTick: { lineStyle: { color: themeColors.axis } },
       splitLine: { lineStyle: { color: themeColors.splitLine } },
@@ -122,7 +181,12 @@ const chartOption = computed(() => {
       inverse: true,
       axisLine: { lineStyle: { color: themeColors.axis } },
       axisTick: { show: false },
-      axisLabel: { color: themeColors.label, fontSize: 12 },
+      axisLabel: {
+        color: themeColors.label,
+        fontSize: 12,
+        width: Math.max(72, effectiveLabelWidth.value - 16),
+        overflow: 'truncate' as const,
+      },
     },
     series: [
       {
@@ -150,11 +214,7 @@ const chartOption = computed(() => {
 </script>
 
 <template>
-  <div class="panel">
-    <div class="p-0">
-      <div class="h-96">
-        <v-chart :option="chartOption" :autoresize="true" class="w-full h-full" />
-      </div>
-    </div>
+  <div ref="containerEl" class="w-full" :class="heightClass">
+    <v-chart :option="chartOption" :autoresize="true" class="w-full h-full" />
   </div>
 </template>

@@ -17,6 +17,8 @@ class ResourceCategory(enum.StrEnum):
     material = "material"
     transport = "transport"
     others = "others"
+    temporary_facility = "temporary_facility"
+    carbon_price = "carbon_price"
 
 
 class ResourceFields:

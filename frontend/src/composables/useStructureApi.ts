@@ -14,6 +14,7 @@ import {
   updateBuildingMutation,
   deleteBuildingMutation,
   listTasksQueryKey,
+  listPlanTasksQueryKey,
 } from '@/client/@pinia/colada.gen'
 
 /**
@@ -34,10 +35,13 @@ export function useStructureApi() {
     queryCache.invalidateQueries({
       key: listBuildingsQueryKey({ path: { project_id: currentProjectId.value! } }),
     })
-  const invalidateTasksCache = () =>
-    queryCache.invalidateQueries({
-      key: listTasksQueryKey({ path: { project_id: currentProjectId.value! } }),
-    })
+  const invalidateTasksCache = () => {
+    const path = { path: { project_id: currentProjectId.value! } }
+    return Promise.all([
+      queryCache.invalidateQueries({ key: listTasksQueryKey(path) }),
+      queryCache.invalidateQueries({ key: listPlanTasksQueryKey(path) }),
+    ])
+  }
 
   // ──── 区块 ────────────────────────────────────────────────
 

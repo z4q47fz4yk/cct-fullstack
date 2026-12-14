@@ -107,7 +107,7 @@ function formatTime(iso: string) {
 
 <template>
   <div class="panel p-0">
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto px-4">
       <table class="table">
         <thead>
           <tr>

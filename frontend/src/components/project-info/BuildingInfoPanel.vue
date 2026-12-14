@@ -186,7 +186,7 @@ function prefillFromProject(): BuildingFormState {
   form.carbonEmissionLimitProduction = extras.carbon_emission_limit_production ?? null
   form.carbonEmissionLimitTransport = extras.carbon_emission_limit_transport ?? null
   form.carbonEmissionLimitConstruction = extras.carbon_emission_limit_construction ?? null
-  form.totalCostLimit = extras.total_cost_limit ?? null
+  form.totalCostLimit = p.total_cost_limit ?? extras.total_cost_limit ?? null
   return form
 }
 
@@ -414,7 +414,7 @@ const costNumberFields: NumberFieldCfg[] = [
           </button>
         </div>
       </div>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto px-4">
         <table class="table">
           <thead>
             <tr>
@@ -453,7 +453,14 @@ const costNumberFields: NumberFieldCfg[] = [
                 <td class="text-fg-muted whitespace-nowrap">{{ text(building.structureType) }}</td>
                 <td class="table-num">
                   <span class="font-num">
-                    {{ fmt(totalAreaOf(building.undergroundBuildingArea, building.abovegroundBuildingArea)) }}
+                    {{
+                      fmt(
+                        totalAreaOf(
+                          building.undergroundBuildingArea,
+                          building.abovegroundBuildingArea,
+                        ),
+                      )
+                    }}
                   </span>
                 </td>
                 <td class="text-fg-muted text-nowrap">{{ floorsLabel(building) }}</td>
@@ -548,11 +555,7 @@ const costNumberFields: NumberFieldCfg[] = [
 
           <p class="col-span-full text-xs font-medium text-fg-muted">建筑概况</p>
 
-          <div
-            v-for="f in overviewNumberFields"
-            :key="f.key"
-            class="fieldset"
-          >
+          <div v-for="f in overviewNumberFields" :key="f.key" class="fieldset">
             <label class="fieldset-label" :for="`bld-${f.key}`">{{ f.label }}</label>
             <label class="input flex w-full items-center gap-2">
               <input
@@ -605,7 +608,11 @@ const costNumberFields: NumberFieldCfg[] = [
 
           <div class="fieldset">
             <label class="fieldset-label" for="bld-building-category">建筑分类</label>
-            <select id="bld-building-category" v-model="form.buildingCategory" class="select w-full">
+            <select
+              id="bld-building-category"
+              v-model="form.buildingCategory"
+              class="select w-full"
+            >
               <option :value="null">请选择</option>
               <option v-for="opt in BUILDING_CATEGORY_OPTIONS" :key="opt" :value="opt">
                 {{ opt }}
@@ -619,7 +626,7 @@ const costNumberFields: NumberFieldCfg[] = [
             <label class="fieldset-label" :for="`bld-${f.key}`">{{ f.label }}</label>
             <select
               :id="`bld-${f.key}`"
-              v-model="(form[f.key] as string | null)"
+              v-model="form[f.key] as string | null"
               class="select w-full"
             >
               <option :value="null">请选择</option>

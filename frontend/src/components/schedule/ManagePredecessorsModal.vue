@@ -7,13 +7,15 @@ import type {
   TaskDependencyUpdate,
 } from '@/client/types.gen'
 import { useProjectContext } from '@/composables/useProjectContext'
-import { useScheduleApi } from '@/composables/useScheduleApi'
+import { useScheduleApi, type ScheduleMode } from '@/composables/useScheduleApi'
 import { useToast } from '@/composables/useToast'
 import { formatHttpError } from '@/utils/error'
 import { getSliceColor } from '@/utils/themeColors'
 
-const { currentTask } = defineProps<{
+const { currentTask, mode = 'actual' } = defineProps<{
   currentTask: TaskWithTagsResp | null
+  /** 进度口径：plan=计划进度，actual=实际进度 */
+  mode?: ScheduleMode
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -24,7 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const { currentProjectId } = useProjectContext()
-const { updatePredecessor, removePredecessor, useAvailablePredecessors } = useScheduleApi()
+const { updatePredecessor, removePredecessor, useAvailablePredecessors } = useScheduleApi({ mode })
 const { notifySuccess, notifyError } = useToast()
 
 // ──── 依赖类型元数据 ────────────────────────────────────────

@@ -147,12 +147,34 @@ class ResourceUsageFilter(CamelCaseRespMixin):
 
 
 class ResourceUsageBatchItem(SQLModel):
-    """Single item in a batch create request."""
+    """Single item in a batch create request.
 
-    task_id: int = Field(description="工序ID")
-    resource_id: int = Field(description="资源ID")
+    导入场景不做校验拦截：
+    - ``task_id`` / ``resource_id`` 缺省或不存在时，按 ``task_name`` / ``resource_name``
+      匹配已有记录，仍未匹配则由后端自动创建；
+    - ``quantity`` 不限制正负或零值；
+    - 同日同工序同资源重复记录允许多条并存。
+    """
+
+    task_id: int | None = Field(default=None, description="工序ID")
+    task_name: str | None = Field(
+        default=None, description="工序名称/编码（未匹配到工序时按此自动创建）"
+    )
+    resource_id: int | None = Field(default=None, description="资源ID")
+    resource_name: str | None = Field(
+        default=None, description="资源名称（未匹配到资源时按此自动创建）"
+    )
+    resource_unit: str | None = Field(
+        default=None, description="资源单位（自动创建资源时使用）"
+    )
+    resource_unit_price: float | None = Field(
+        default=None, description="资源单价（自动创建资源时使用）"
+    )
+    resource_carbon_factor: float | None = Field(
+        default=None, description="资源碳排放因子（自动创建资源时使用）"
+    )
     usage_date: date_type = Field(description="使用日期")
-    quantity: float = Field(gt=0, description="使用量")
+    quantity: float = Field(default=0.0, description="使用量")
     usage_type: UsageType = Field(
         default=UsageType.ACTUAL,
         description="使用类型: ACTUAL=实际, PLANNED=计划",

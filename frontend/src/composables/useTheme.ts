@@ -43,5 +43,10 @@ export function useTheme() {
     stored.value = CYCLE_ORDER[(i + 1) % CYCLE_ORDER.length]
   }
 
-  return { mode: stored, theme: resolved, isDark, cycle }
+  /** 显式设置主题偏好 */
+  function setMode(m: ThemeMode) {
+    stored.value = m
+  }
+
+  return { mode: stored, theme: resolved, isDark, cycle, setMode }
 }

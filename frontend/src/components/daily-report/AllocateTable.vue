@@ -126,7 +126,7 @@ defineEmits<{
 <template>
   <!--资源分配列表-->
   <div v-if="taskId" class="h-full overflow-hidden">
-    <div class="h-full overflow-x-auto">
+    <div class="h-full overflow-x-auto px-4">
       <table class="table table-pin-rows h-full">
         <thead>
           <tr>

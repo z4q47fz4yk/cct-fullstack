@@ -24,16 +24,9 @@ class TaskResourceUsage(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True)
 
     __tablename__ = "task_resource_usage"  # pyright: ignore[reportAssignmentType]
     __table_args__ = (
-        # 唯一约束：同一项目同一工序同一天同一资源同一类型只记录一条
-        sa.UniqueConstraint(
-            "project_id",
-            "task_id",
-            "resource_id",
-            "usage_date",
-            "usage_type",
-            name="uix_task_resource_date",
-        ),
         # 月度碳排放聚合查询依赖此复合索引
+        # 注：已取消 (project_id, task_id, resource_id, usage_date, usage_type) 唯一约束，
+        # 允许同日同工序同资源导入多条记录。
         sa.Index(
             "ix_task_resource_usage_project_usage_type",
             "project_id",

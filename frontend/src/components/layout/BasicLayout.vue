@@ -5,10 +5,12 @@ import SideBar from './SideBar.vue'
 import ProjectSwitcher from './ProjectSwitcher.vue'
 import UserMenu from '@/components/common/UserMenu.vue'
 import { useProjectContext } from '@/composables/useProjectContext'
+import { useSidebarCollapse } from '@/composables/useSidebarCollapse'
 import { docsHref } from '@site'
 
 const route = useRoute()
 const { isInProject } = useProjectContext()
+const { collapsed, toggle } = useSidebarCollapse()
 
 // 面包屑：平台名 / 页面标题（设计稿顶栏）
 const crumbs = computed(() => ['CCT 施工多目标优化平台', String(route.meta.title ?? '')])
@@ -26,8 +28,18 @@ const docsUrl = docsHref('/guide/intro')
 
     <!-- 主内容区 -->
     <main class="main-content flex-1 flex flex-col min-w-200">
-      <!-- 顶栏：面包屑 + 项目切换 + 操作区（设计稿白色 topbar，高 58px） -->
+      <!-- 顶栏：菜单收起/展开 + 面包屑 + 项目切换 + 操作区（设计稿白色 topbar，高 58px） -->
       <header class="topbar shrink-0 h-[58px] flex items-center gap-4 px-[22px] border-b border-panel-border bg-panel">
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm btn-square shrink-0 -ml-2"
+          :title="collapsed ? '展开菜单' : '收起菜单'"
+          :aria-label="collapsed ? '展开菜单' : '收起菜单'"
+          :aria-expanded="!collapsed"
+          @click="toggle"
+        >
+          <span class="material-symbols-outlined icon-md">menu</span>
+        </button>
         <nav class="crumbs flex items-center gap-1.5 text-sm text-fg-muted min-w-0" aria-label="面包屑">
           <template v-for="(c, i) in crumbs" :key="i">
             <span v-if="i > 0" class="text-fg-subtle">/</span>

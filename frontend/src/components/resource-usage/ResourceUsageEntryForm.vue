@@ -1,15 +1,12 @@
 <script setup lang="ts">
 /**
- * ResourceUsageEntryForm - 单条资源使用量录入/编辑模态框（设计稿 modal-entry-row）
+ * ResourceUsageEntryForm - 单条资源使用量录入/编辑模态框
  *
- * 字段与顺序对齐设计稿：使用日期 / 工序 / 资源名称 / 用量 / 单位 /
- * 单价（元）/ 碳排放因子 / 因子单位 / 成本（元）/ 碳排放量(tCO₂)。
- * 单位、单价、因子随资源自动带出；成本 = 用量 × 单价、
- * 碳排放量 = 用量 × 因子 / 1000 自动计算（只读灰底，设计稿同款）。
- *
- * 新增模式下使用日期可编辑（默认为顶部表格统一日期）；编辑模式
- * 后端不支持修改日期，保持只读。
- * 提交数据仍只含 task_id / resource_id / quantity / usage_date（后端契约）。
+ * 字段顺序与活动数据列表一致：
+ * 阶段 / 类别 / 工序 / 资源名称 / 用量 / 单位 / 单价（元）/
+ * 碳排放因子 / 使用日期。
+ * 单位、单价、因子随资源自动带出；成本与碳排放量保留在列表中
+ * 按「用量 × 单价」「用量 × 因子 / 1000」自动计算，不在弹窗展示。
  */
 import { computed, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
@@ -20,12 +17,16 @@ import { listResourcesQuery } from '@/client/@pinia/colada.gen'
 import { useScheduleApi } from '@/composables/useScheduleApi'
 import { useProjectContext } from '@/composables/useProjectContext'
 import { FETCH_ALL_PAGE_SIZE } from '@/constants/pagination'
-import type { ResourceUsageBatchItem, ResourceUsageUpdate, UsageType } from '@/client/types.gen'
+import type { ResourceCategory, ResourceUsageBatchItem, ResourceUsageUpdate, UsageType } from '@/client/types.gen'
+import { categoryConfigMap } from '@/types/resource'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import SearchableSelect from '@/components/common/SearchableSelect.vue'
+import DatePicker from '@/components/common/DatePicker.vue'
 import { todayIsoLocal } from '@/utils/date'
 import { fmtNumber } from '@/utils/format'
 import {
   usageStageOf,
+  usageSubCategoryOf,
   USAGE_STAGE_LABEL,
   USAGE_STAGE_FILTER_OPTIONS,
   type UsageStage,
@@ -37,7 +38,7 @@ const { mode, initialValue, usageDate, usageType, isSubmitting, error, title, lo
   defineProps<{
     mode: 'create' | 'update'
     initialValue?: ResourceUsageBatchItem | ResourceUsageUpdate | null
-    /** 录入模式下的使用日期（顶部表格共享，设计稿同字段只读展示） */
+    /** 列表筛选日期（作为弹窗内使用日期初始值，未筛选时默认今天） */
     usageDate?: string
     /** 当前 batch 的用量类型（实际 / 计划） */
     usageType?: UsageType
@@ -75,6 +76,22 @@ const [usageDateField, usageDateFieldAttrs] = defineField('usage_date')
 
 // 数据源
 const { tasks } = useScheduleApi()
+const taskSearch = ref('')
+const taskOptions = computed(() => {
+  const kw = taskSearch.value.trim().toLowerCase()
+  return tasks.value
+    .filter(
+      (t) =>
+        !kw ||
+        (t.name ?? '').toLowerCase().includes(kw) ||
+        (t.code ?? '').toLowerCase().includes(kw),
+    )
+    .map((t) => ({
+      raw: t,
+      value: t.id,
+      label: t.code ? `${t.code} - ${t.name}` : t.name,
+    }))
+})
 const { currentProjectId } = useProjectContext()
 const { state: resourcesState } = useQuery(() =>
   listResourcesQuery({
@@ -101,11 +118,20 @@ watch(stage, () => {
   }
 })
 
-// 资源 Map（单位 / 单价 / 碳排放因子随资源自动带出）
+// 资源 Map（类别 / 单位 / 单价 / 碳排放因子随资源自动带出）
 const resourceMap = computed(() => {
-  const m = new Map<number, { name: string; unit: string; unitPrice: number; carbonFactor: number }>()
+  const m = new Map<
+    number,
+    { name: string; category: ResourceCategory; unit: string; unitPrice: number; carbonFactor: number }
+  >()
   for (const r of apiResources.value) {
-    m.set(r.id, { name: r.name, unit: r.unit, unitPrice: r.unitPrice, carbonFactor: r.carbonFactor })
+    m.set(r.id, {
+      name: r.name,
+      category: r.category,
+      unit: r.unit,
+      unitPrice: r.unitPrice,
+      carbonFactor: r.carbonFactor,
+    })
   }
   return m
 })
@@ -114,20 +140,18 @@ const selectedResource = computed(() =>
   resourceId.value ? resourceMap.value.get(Number(resourceId.value)) : undefined,
 )
 
-/** 自动计算：成本（元）= 用量 × 单价 */
-const computedCost = computed(() => {
+/** 类别显示值：与列表「类别」列同口径（细分优先，回退资源类别） */
+const categoryLabel = computed(() => {
   const res = selectedResource.value
-  const qty = Number(quantity.value) || 0
-  if (!res || qty <= 0) return ''
-  return fmtNumber(qty * res.unitPrice, 2)
+  if (!res) return ''
+  const st = usageStageOf(res.name, res.category)
+  return usageSubCategoryOf(st, res.name, res.category) ?? categoryConfigMap[res.category].label
 })
 
-/** 自动计算：碳排放量（tCO₂）= 用量 × 因子 / 1000 */
-const computedEmission = computed(() => {
-  const res = selectedResource.value
-  const qty = Number(quantity.value) || 0
-  if (!res || qty <= 0) return ''
-  return fmtNumber((qty * res.carbonFactor) / 1000, 2)
+// 选中资源变化时，阶段下拉同步到该资源所属阶段（与列表「阶段」列一致）
+watch(resourceId, (id) => {
+  const res = resourceMap.value.get(Number(id))
+  if (res) stage.value = usageStageOf(res.name, res.category)
 })
 
 // 同步 initialValue 变化到表单
@@ -144,17 +168,18 @@ watch(
         task_id: lockedId ?? v.task_id ?? v.taskId ?? 0,
         resource_id: v.resource_id ?? v.resourceId ?? 0,
         quantity: v.quantity ?? 0,
+        usage_date: v.usage_date ?? v.usageDate ?? (usageDate || todayIsoLocal()),
       })
     }
   },
   { immediate: true },
 )
 
-// 监听 modal 打开：打开时把使用日期初始化为当前表格日期（编辑模式回填已有日期）
+// 监听 modal 打开：打开时把使用日期初始化为当前表格筛选日期（未筛选则默认今天；编辑模式回填已有日期）
 watch(showModal, (open) => {
   if (open) {
     const v = initialValue as ResourceUsageBatchItem | null
-    setValues({ usage_date: v?.usage_date ?? usageDate ?? todayIsoLocal() })
+    setValues({ usage_date: v?.usage_date ?? (usageDate || todayIsoLocal()) })
   } else {
     resetForm()
     stage.value = 'all'
@@ -174,6 +199,7 @@ const onSubmit = handleSubmit(() => {
     const data: ResourceUsageUpdate = {
       taskId: Number(taskId.value) || undefined,
       resourceId: Number(resourceId.value) || undefined,
+      usageDate: (usageDateField.value as string) || undefined,
       quantity: Number(quantity.value) || undefined,
     }
     emit('submit', data)
@@ -189,42 +215,6 @@ function closeModal() {
 <template>
   <BaseModal v-model:open="showModal" :title="title" @close="closeModal">
     <form class="form-grid" @submit.prevent="onSubmit">
-      <!-- 使用日期（新增模式可编辑；编辑模式后端不支持改日期，只读） -->
-      <fieldset class="fieldset">
-        <label class="fieldset-label">
-          使用日期 <span class="text-error" aria-hidden="true">*</span>
-        </label>
-        <input
-          v-model="usageDateField"
-          v-bind="usageDateFieldAttrs"
-          class="input w-full"
-          :disabled="isSubmitting || mode === 'update'"
-          type="date"
-        />
-      </fieldset>
-
-      <!-- 工序 -->
-      <fieldset class="fieldset">
-        <label class="fieldset-label">工序</label>
-        <select
-          v-model="taskId"
-          v-bind="taskIdAttrs"
-          :disabled="isSubmitting || lockedTaskId !== undefined"
-          class="select w-full"
-          :class="{ 'select-error': errors.task_id }"
-        >
-          <option v-if="lockedTaskId !== undefined" :value="lockedTaskId" selected>
-            {{ tasks.find((t) => t.id === lockedTaskId)?.code }}
-            {{ tasks.find((t) => t.id === lockedTaskId)?.name ?? `工序 #${lockedTaskId}` }}
-          </option>
-          <option :value="0" disabled>请选择工序</option>
-          <option v-for="t in tasks" :key="t.id" :value="t.id">
-            {{ t.code ? `${t.code} - ${t.name}` : t.name }}
-          </option>
-        </select>
-        <span v-if="errors.task_id" class="text-xs text-error">{{ errors.task_id }}</span>
-      </fieldset>
-
       <!-- 阶段（过滤资源范围，与列表「阶段」列同口径） -->
       <fieldset class="fieldset">
         <label class="fieldset-label">阶段</label>
@@ -233,6 +223,26 @@ function closeModal() {
             {{ o.label }}
           </option>
         </select>
+      </fieldset>
+
+      <!-- 类别（随资源自动带出，与列表「类别」列同口径，只读） -->
+      <fieldset class="fieldset">
+        <label class="fieldset-label">类别</label>
+        <input class="input w-full" :value="categoryLabel" readonly />
+      </fieldset>
+
+      <!-- 工序（支持搜索） -->
+      <fieldset class="fieldset">
+        <label class="fieldset-label">工序</label>
+        <SearchableSelect
+          v-model:selected-value="taskId"
+          v-model:search="taskSearch"
+          v-bind="taskIdAttrs"
+          :options="taskOptions"
+          placeholder="请选择工序"
+          :disabled="isSubmitting || lockedTaskId !== undefined"
+        />
+        <span v-if="errors.task_id" class="text-xs text-error">{{ errors.task_id }}</span>
       </fieldset>
 
       <!-- 资源名称（按所选阶段过滤） -->
@@ -300,22 +310,18 @@ function closeModal() {
         />
       </fieldset>
 
-      <!-- 因子单位（随资源单位自动带出：kg / 资源单位，只读） -->
-      <fieldset class="fieldset">
-        <label class="fieldset-label">因子单位</label>
-        <input class="input w-full" :value="selectedResource ? `kg/${selectedResource.unit}` : ''" readonly />
-      </fieldset>
-
-      <!-- 成本（元）（自动计算，只读） -->
-      <fieldset class="fieldset">
-        <label class="fieldset-label">成本（元）</label>
-        <input class="input w-full" :value="computedCost" placeholder="用量 × 单价，自动计算" readonly />
-      </fieldset>
-
-      <!-- 碳排放量(tCO₂)（自动计算，只读） -->
-      <fieldset class="fieldset">
-        <label class="fieldset-label">碳排放量(tCO₂)</label>
-        <input class="input w-full" :value="computedEmission" placeholder="自动计算" readonly />
+      <!-- 使用日期（新增 / 编辑均可修改） -->
+      <fieldset class="fieldset full">
+        <label class="fieldset-label">
+          使用日期 <span class="text-error" aria-hidden="true">*</span>
+        </label>
+        <DatePicker
+          :model-value="usageDateField ?? ''"
+          :disabled="isSubmitting"
+          aria-label="使用日期"
+          @update:model-value="(v) => (usageDateField = v)"
+        />
+        <span v-if="errors.usage_date" class="text-xs text-error">{{ errors.usage_date }}</span>
       </fieldset>
 
       <!-- 错误提示 -->
@@ -329,7 +335,11 @@ function closeModal() {
         <button type="button" class="btn btn-outline" :disabled="isSubmitting" @click="closeModal">
           取消
         </button>
-        <button type="submit" class="btn btn-primary" :disabled="isSubmitting || !meta.valid">
+        <button
+          type="submit"
+          class="btn btn-primary"
+          :disabled="isSubmitting || !meta.valid || !Number(taskId) || !Number(resourceId)"
+        >
           <span v-if="isSubmitting" class="loading loading-spinner loading-xs"></span>
           <span>确定</span>
         </button>

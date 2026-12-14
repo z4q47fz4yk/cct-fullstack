@@ -22,6 +22,7 @@ from src.routers import (
     measure,
     optimize,
     plan,
+    plan_task,
     progress,
     project,
     report_config,
@@ -89,6 +90,7 @@ app.include_router(project.router)
 app.include_router(block.router)
 app.include_router(building.router)
 app.include_router(task.router)
+app.include_router(plan_task.router)
 app.include_router(resource.router)
 app.include_router(resource_public.router)
 app.include_router(resource_stats.router)

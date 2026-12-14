@@ -177,8 +177,10 @@ export function useResourceUsageApi(options: UseResourceUsageApiOptions) {
 }
 
 /**
- * 按日期（可选按类型）拉取全部使用量记录（无分页），用于前端预检「同日重复」
+ * 按日期（可选按类型）拉取使用量记录（无分页），用于前端预检「同日重复」
  * query key 与普通列表查询独立，避免污染筛选页面缓存
+ *
+ * date 为空字符串 / null = 不按日期筛选，拉取全部日期的记录（列表筛选语义）。
  *
  * 传 usageType 时仅预检该口径的记录：
  * 唯一约束含 usage_type，同一 (task, resource, date) 的 ACTUAL 与 PLANNED
@@ -197,15 +199,15 @@ export function useResourceUsagesByDate(
       ...listResourceUsagesQuery({
         path: { project_id: pid! },
         query: {
-          // 精确日查询 = 起止同为该日期
+          // 精确日查询 = 起止同为该日期；未选日期 = 不传（不限日期）
           from_date: d || null,
           to_date: d || null,
           usageType: t || undefined,
           include_tags: true,
         },
       }),
-      // 日期 / 项目为空时禁用
-      enabled: !!d && pid !== null,
+      // 项目为空时禁用；日期为空 = 不限日期，正常查询
+      enabled: pid !== null,
     }
   })
   const records = computed<ResourceUsageWithTagsResp[]>(() => state.value?.data?.items ?? [])

@@ -13,6 +13,11 @@ import {
   setTaskTagsMutation,
   addTaskTagMutation,
   removeTaskTagMutation,
+  getPlanTaskTagsQuery,
+  getPlanTaskTagsQueryKey,
+  setPlanTaskTagsMutation,
+  addPlanTaskTagMutation,
+  removePlanTaskTagMutation,
   getUsageTagsQuery,
   getUsageTagsQueryKey,
   setUsageTagsMutation,
@@ -20,11 +25,12 @@ import {
   removeUsageTagMutation,
   listResourcesQueryKey,
   listTasksQueryKey,
+  listPlanTasksQueryKey,
   listResourceUsagesQueryKey,
 } from '@/client/@pinia/colada.gen'
 
 /** 可打标实体类型 */
-export type TagEntityType = 'resource' | 'task' | 'usage'
+export type TagEntityType = 'resource' | 'task' | 'plan-task' | 'usage'
 
 export interface TagEntityRef {
   type: TagEntityType
@@ -53,6 +59,11 @@ export function useEntityTags(entity: Ref<TagEntityRef | null>) {
       case 'task':
         return {
           ...getTaskTagsQuery({ ...base, path: { ...base.path, task_id: e.id } }),
+          enabled: true,
+        }
+      case 'plan-task':
+        return {
+          ...getPlanTaskTagsQuery({ ...base, path: { ...base.path, task_id: e.id } }),
           enabled: true,
         }
       case 'usage':
@@ -87,12 +98,15 @@ export function useEntityTagApi() {
     const key:
       | ReturnType<typeof getResourceTagsQueryKey>
       | ReturnType<typeof getTaskTagsQueryKey>
+      | ReturnType<typeof getPlanTaskTagsQueryKey>
       | ReturnType<typeof getUsageTagsQueryKey> =
       entity.type === 'resource'
         ? getResourceTagsQueryKey({ path: { project_id: projectId, resource_id: entity.id } })
         : entity.type === 'task'
           ? getTaskTagsQueryKey({ path: { project_id: projectId, task_id: entity.id } })
-          : getUsageTagsQueryKey({ path: { project_id: projectId, usage_id: entity.id } })
+          : entity.type === 'plan-task'
+            ? getPlanTaskTagsQueryKey({ path: { project_id: projectId, task_id: entity.id } })
+            : getUsageTagsQueryKey({ path: { project_id: projectId, usage_id: entity.id } })
     await queryCache.invalidateQueries({ key })
     // 列表（include_tags）携带标签，需一并刷新
     if (entity.type === 'resource') {
@@ -102,6 +116,10 @@ export function useEntityTagApi() {
     } else if (entity.type === 'task') {
       await queryCache.invalidateQueries({
         key: listTasksQueryKey({ path: { project_id: projectId } }),
+      })
+    } else if (entity.type === 'plan-task') {
+      await queryCache.invalidateQueries({
+        key: listPlanTasksQueryKey({ path: { project_id: projectId } }),
       })
     } else {
       await queryCache.invalidateQueries({
@@ -139,6 +157,19 @@ export function useEntityTagApi() {
     onSuccess: (_data, vars) => invalidateEntityTags({ type: 'task', id: vars.path.task_id }),
   })
 
+  const { mutateAsync: setPlanTaskTags, asyncStatus: planTaskStatus } = useMutation({
+    ...setPlanTaskTagsMutation(),
+    onSuccess: (_data, vars) => invalidateEntityTags({ type: 'plan-task', id: vars.path.task_id }),
+  })
+  const { mutateAsync: addPlanTaskTag } = useMutation({
+    ...addPlanTaskTagMutation(),
+    onSuccess: (_data, vars) => invalidateEntityTags({ type: 'plan-task', id: vars.path.task_id }),
+  })
+  const { mutateAsync: removePlanTaskTag } = useMutation({
+    ...removePlanTaskTagMutation(),
+    onSuccess: (_data, vars) => invalidateEntityTags({ type: 'plan-task', id: vars.path.task_id }),
+  })
+
   const { mutateAsync: setUsageTags, asyncStatus: usageStatus } = useMutation({
     ...setUsageTagsMutation(),
     onSuccess: (_data, vars) => invalidateEntityTags({ type: 'usage', id: vars.path.usage_id }),
@@ -156,6 +187,7 @@ export function useEntityTagApi() {
     () =>
       resourceStatus.value === 'loading' ||
       taskStatus.value === 'loading' ||
+      planTaskStatus.value === 'loading' ||
       usageStatus.value === 'loading',
   )
 
@@ -169,6 +201,12 @@ export function useEntityTagApi() {
       })
     } else if (entity.type === 'task') {
       await setTaskTags({
+        path: { project_id: projectId, task_id: entity.id },
+        body: { tagIds },
+        silent,
+      })
+    } else if (entity.type === 'plan-task') {
+      await setPlanTaskTags({
         path: { project_id: projectId, task_id: entity.id },
         body: { tagIds },
         silent,
@@ -194,6 +232,11 @@ export function useEntityTagApi() {
         path: { project_id: projectId, task_id: entity.id, tag_id: tagId },
         silent,
       })
+    } else if (entity.type === 'plan-task') {
+      await addPlanTaskTag({
+        path: { project_id: projectId, task_id: entity.id, tag_id: tagId },
+        silent,
+      })
     } else {
       await addUsageTag({
         path: { project_id: projectId, usage_id: entity.id, tag_id: tagId },
@@ -211,6 +254,11 @@ export function useEntityTagApi() {
       })
     } else if (entity.type === 'task') {
       await removeTaskTag({
+        path: { project_id: projectId, task_id: entity.id, tag_id: tagId },
+        silent,
+      })
+    } else if (entity.type === 'plan-task') {
+      await removePlanTaskTag({
         path: { project_id: projectId, task_id: entity.id, tag_id: tagId },
         silent,
       })

@@ -173,7 +173,7 @@ const tableHeaders = [
 
 <template>
   <div class="">
-    <div class="">
+    <div class="overflow-x-auto px-4">
       <table class="table">
         <thead>
           <tr>

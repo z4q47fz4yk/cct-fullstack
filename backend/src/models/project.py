@@ -3,7 +3,7 @@
 from typing import Annotated
 
 import sqlalchemy as sa
-from sqlalchemy import Column, text
+from sqlalchemy import Column, Text, text
 from sqlmodel import Field, SQLModel
 
 from src.schemas.project import ProjectFields, ProjectStatus
@@ -26,6 +26,11 @@ class Project(TimeStampMixin, SQLModel, table=True):
     name: ProjectFields.Name
 
     description: ProjectFields.Description
+
+    image_data: Annotated[
+        ProjectFields.ImageData,
+        Field(sa_column=Column(Text, nullable=True)),
+    ]
 
     # TODO: 未来破坏性变更：以 status 为唯一事实来源，移除 is_active 列。
     #       （现保留列并随 status 同步，兼容既有 API/前端/测试。）
@@ -79,6 +84,8 @@ class Project(TimeStampMixin, SQLModel, table=True):
     actual_completion_date: ProjectFields.ActualCompletionDate
 
     construction_carbon_emission_limit: ProjectFields.ConstructionCarbonEmissionLimit
+
+    total_cost_limit: ProjectFields.TotalCostLimit
 
     housing_resource_id: Annotated[
         ProjectFields.HousingResourceId,

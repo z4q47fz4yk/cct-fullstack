@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.models.plan_task import PlanTaskTag
 from src.models.tag import ResourceTag, Tag, TagLinkBase, TaskTag, UsageTag
 from src.schemas.tag import RESOURCE_CATEGORY_LABEL
 from src.services.tag_assign import (
@@ -256,6 +257,25 @@ class TaskTagService(TagAssignmentService[TaskTag]):
         await self.remove_tag(task_id, tag_id)
 
 
+class PlanTaskTagService(TagAssignmentService[PlanTaskTag]):
+    """计划工序标签赋值服务（无默认标签并入）。"""
+
+    link_model = PlanTaskTag
+    link_id_field = "task_id"
+
+    async def get_plan_task_tags(self, task_id: int) -> list[Tag]:
+        return await self.get_tags(task_id)
+
+    async def set_plan_task_tags(self, task_id: int, tag_ids: list[int]) -> list[Tag]:
+        return await self.set_tags(task_id, tag_ids)
+
+    async def add_plan_task_tag(self, task_id: int, tag_id: int) -> list[Tag]:
+        return await self.add_tag(task_id, tag_id)
+
+    async def remove_plan_task_tag(self, task_id: int, tag_id: int) -> None:
+        await self.remove_tag(task_id, tag_id)
+
+
 class UsageTagService(TagAssignmentService[UsageTag]):
     """用量标签赋值服务（无默认标签并入）。"""
 
@@ -288,15 +308,18 @@ def _make_factory(
 
 get_resource_tag_service = _make_factory(ResourceTagService)
 get_task_tag_service = _make_factory(TaskTagService)
+get_plan_task_tag_service = _make_factory(PlanTaskTagService)
 get_usage_tag_service = _make_factory(UsageTagService)
 
 
 __all__ = [
     "ResourceTagService",
     "TaskTagService",
+    "PlanTaskTagService",
     "UsageTagService",
     "get_resource_tag_service",
     "get_task_tag_service",
+    "get_plan_task_tag_service",
     "get_usage_tag_service",
     "TagNotInProjectError",
 ]

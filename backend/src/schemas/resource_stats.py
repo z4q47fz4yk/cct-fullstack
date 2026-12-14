@@ -53,8 +53,35 @@ class CarbonStatsResp(CamelCaseRespMixin):
     total_resources: int = Field(ge=0, description="涉及的资源数")
 
 
+class CarbonScopeStat(CamelCaseRespMixin):
+    """空间维度（区块 / 楼栋 / 项目级未关联）× 资源的碳排放汇总。"""
+
+    scope_type: str = Field(
+        description="空间类型：block（工序直挂区块）/ building（工序关联楼栋）/ unassigned（未关联）"
+    )
+    block_id: int | None = Field(default=None, description="所属区块ID")
+    building_id: int | None = Field(default=None, description="楼栋ID")
+    name: str = Field(description="空间名称")
+    resource_id: int = Field(description="资源ID")
+    resource_name: str = Field(description="资源名称")
+    category: ResourceCategory = Field(description="资源类别")
+    bucket: str | None = Field(
+        default=None, description="水电桶标记 water/electricity（非水电为 null）"
+    )
+    emission: float = Field(description="碳排放量（kgCO2e，可为负）")
+    cost: float = Field(description="成本（元）")
+
+
+class CarbonScopeStatsResp(CamelCaseRespMixin):
+    """空间维度碳排放统计响应（含零排放的区块/楼栋，便于前端完整展示结构树）。"""
+
+    items: list[CarbonScopeStat] = Field(description="按空间 × 资源聚合的碳排放记录")
+
+
 __all__ = [
     "CarbonGranularity",
+    "CarbonScopeStat",
+    "CarbonScopeStatsResp",
     "CarbonUsageStat",
     "CarbonStatsResp",
 ]

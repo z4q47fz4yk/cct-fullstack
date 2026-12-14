@@ -496,3 +496,212 @@ async def test_carbon_stats_unknown_project_404(client: AsyncClient):
         "/projects/9999/resource-usage/stats/carbon?usageType=ACTUAL"
     )
     assert resp.status_code == 404
+
+
+# ============================================================
+# D. 空间维度（项目-区块-楼栋）碳排放统计
+# ============================================================
+
+
+@pytest_asyncio.fixture
+async def spatial_usage(
+    db_session: AsyncSession,
+    project: Project,
+    resources: list[Resource],
+) -> dict[str, int]:
+    """构造空间层级用量：A区直挂、A区1#楼、B区、项目级未关联、A区2#楼（零用量）。"""
+    from src.models.block import Block
+    from src.models.building import Building
+
+    pid = project.id
+    assert pid is not None
+    r1 = resources[0]  # cf = 0.9
+    r2 = resources[1]  # cf = 2.7
+    assert r1.id is not None and r2.id is not None
+
+    block_a = Block(project_id=pid, name="A区")
+    block_b = Block(project_id=pid, name="B区")
+    db_session.add_all([block_a, block_b])
+    await db_session.commit()
+    await db_session.refresh(block_a)
+    await db_session.refresh(block_b)
+    assert block_a.id is not None and block_b.id is not None
+
+    bld_a1 = Building(project_id=pid, name="A1#楼", block_id=block_a.id)
+    bld_a2 = Building(project_id=pid, name="A2#楼", block_id=block_a.id)
+    bld_b1 = Building(project_id=pid, name="B1#楼", block_id=block_b.id)
+    db_session.add_all([bld_a1, bld_a2, bld_b1])
+    await db_session.commit()
+    for b in (bld_a1, bld_a2, bld_b1):
+        await db_session.refresh(b)
+    assert bld_a1.id and bld_a2.id and bld_b1.id
+
+    tasks = [
+        Task(project_id=pid, code="TC-BLK-A", name="A区直挂"),
+        Task(project_id=pid, code="TC-BLD-A1", name="A1施工", building_id=bld_a1.id),
+        Task(project_id=pid, code="TC-BLD-B1", name="B1施工", building_id=bld_b1.id),
+        Task(project_id=pid, code="TC-FREE", name="未关联"),
+        Task(project_id=pid, code="TC-BOTH", name="AB共享工序"),
+    ]
+    db_session.add_all(tasks)
+    await db_session.commit()
+    for t in tasks:
+        await db_session.refresh(t)
+    assert tasks[0].id and tasks[4].id
+
+    from src.models.task import TaskBlock
+
+    db_session.add_all([
+        TaskBlock(project_id=pid, task_id=tasks[0].id, block_id=block_a.id),
+        TaskBlock(project_id=pid, task_id=tasks[4].id, block_id=block_a.id),
+        TaskBlock(project_id=pid, task_id=tasks[4].id, block_id=block_b.id),
+    ])
+    await db_session.commit()
+
+    # 用量 × 0.9：A区直挂 10→9，A1楼 20→18，B1楼 100→90，未关联 50→45，AB共享 4→3.6
+    rows = [
+        TaskResourceUsage(
+            project_id=pid, task_id=tasks[0].id, resource_id=r1.id,
+            usage_date=date(2026, 3, 1), quantity=10.0, usage_type=UsageType.ACTUAL,
+        ),
+        TaskResourceUsage(
+            project_id=pid, task_id=tasks[1].id, resource_id=r1.id,
+            usage_date=date(2026, 3, 2), quantity=20.0, usage_type=UsageType.ACTUAL,
+        ),
+        TaskResourceUsage(
+            project_id=pid, task_id=tasks[2].id, resource_id=r1.id,
+            usage_date=date(2026, 3, 3), quantity=100.0, usage_type=UsageType.ACTUAL,
+        ),
+        TaskResourceUsage(
+            project_id=pid, task_id=tasks[3].id, resource_id=r1.id,
+            usage_date=date(2026, 3, 4), quantity=50.0, usage_type=UsageType.ACTUAL,
+        ),
+        TaskResourceUsage(
+            project_id=pid, task_id=tasks[4].id, resource_id=r1.id,
+            usage_date=date(2026, 3, 5), quantity=4.0, usage_type=UsageType.ACTUAL,
+        ),
+    ]
+    db_session.add_all(rows)
+    await db_session.commit()
+
+    return {
+        "block_a": block_a.id,
+        "block_b": block_b.id,
+        "bld_a1": bld_a1.id,
+        "bld_a2": bld_a2.id,
+        "bld_b1": bld_b1.id,
+    }
+
+
+async def test_carbon_stats_filter_by_block_includes_buildings(
+    client: AsyncClient, project: Project, spatial_usage: dict[str, int]
+):
+    """blockId 过滤：包含直挂工序（含多区块共享）+ 其下楼栋工序，排除未关联工序。"""
+    resp = await client.get(
+        f"/projects/{project.id}/resource-usage/stats/carbon"
+        f"?usageType=ACTUAL&blockId={spatial_usage['block_a']}"
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert sum(i["emission"] for i in data["items"]) == pytest.approx(30.6)
+    assert data["totalPeriods"] == 3
+
+
+async def test_carbon_stats_filter_by_building(
+    client: AsyncClient, project: Project, spatial_usage: dict[str, int]
+):
+    """buildingId 过滤：仅返回该楼栋工序用量。"""
+    resp = await client.get(
+        f"/projects/{project.id}/resource-usage/stats/carbon"
+        f"?usageType=ACTUAL&buildingId={spatial_usage['bld_a1']}"
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert len(data["items"]) == 1
+    assert data["items"][0]["emission"] == pytest.approx(18.0)
+
+
+async def test_carbon_stats_by_scope_rollup(
+    client: AsyncClient, project: Project, spatial_usage: dict[str, int]
+):
+    """空间分组：直挂区块 / 楼栋 / 未关联分别归集，并补零返回 A2#楼。"""
+    resp = await client.get(
+        f"/projects/{project.id}/resource-usage/stats/carbon-by-scope?usageType=ACTUAL"
+    )
+    assert resp.status_code == 200, resp.text
+    items = resp.json()["items"]
+
+    def _find(
+        scope_type: str,
+        block_id: int | None = None,
+        building_id: int | None = None,
+    ):
+        return [
+            i for i in items
+            if i["scopeType"] == scope_type
+            and i["blockId"] == block_id
+            and i["buildingId"] == building_id
+        ]
+
+    blk_a = _find("block", spatial_usage["block_a"])
+    assert sum(i["emission"] for i in blk_a) == pytest.approx(12.6)
+
+    blk_b = _find("block", spatial_usage["block_b"])
+    assert sum(i["emission"] for i in blk_b) == pytest.approx(3.6)
+
+    bld_a1 = _find("building", spatial_usage["block_a"], spatial_usage["bld_a1"])
+    assert sum(i["emission"] for i in bld_a1) == pytest.approx(18.0)
+
+    bld_b1 = _find("building", spatial_usage["block_b"], spatial_usage["bld_b1"])
+    assert sum(i["emission"] for i in bld_b1) == pytest.approx(90.0)
+
+    bld_a2 = _find("building", spatial_usage["block_a"], spatial_usage["bld_a2"])
+    assert len(bld_a2) == 1 and bld_a2[0]["emission"] == 0.0
+
+    unassigned = _find("unassigned")
+    assert sum(i["emission"] for i in unassigned) == pytest.approx(45.0)
+
+
+async def test_task_multi_block_crud(
+    client: AsyncClient, project: Project, spatial_usage: dict[str, int]
+):
+    """工序 CRUD 支持 blockIds 多选：创建、按区块筛选、整体替换与清空。"""
+    ba, bb = spatial_usage["block_a"], spatial_usage["block_b"]
+    resp = await client.post(
+        f"/projects/{project.id}/task",
+        json={
+            "name": "多区块工序",
+            "code": "TC-MULTI-1",
+            "duration": 1.0,
+            "blockIds": [ba, bb, ba],
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    task = resp.json()
+    tid = task["id"]
+    assert sorted(task["blockIds"]) == sorted([ba, bb])
+
+    # 按区块 B 筛选可命中该工序
+    resp = await client.get(f"/projects/{project.id}/task?block_id={bb}")
+    assert resp.status_code == 200
+    assert tid in [t["id"] for t in resp.json()["items"]]
+
+    # 替换为仅区块 A（重复 ID 自动去重）
+    resp = await client.put(
+        f"/projects/{project.id}/task/{tid}", json={"blockIds": [ba, ba]}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["blockIds"] == [ba]
+
+    # 清空区块关联
+    resp = await client.put(
+        f"/projects/{project.id}/task/{tid}", json={"blockIds": []}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["blockIds"] == []
+
+    # 关联不存在区块返回 404
+    resp = await client.put(
+        f"/projects/{project.id}/task/{tid}", json={"blockIds": [999999]}
+    )
+    assert resp.status_code == 404

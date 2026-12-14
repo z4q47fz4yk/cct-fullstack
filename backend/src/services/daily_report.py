@@ -443,75 +443,9 @@ class DailyReportService:
                 # 不应走到此分支。若走到说明前面逻辑被改动，请检查。
                 raise ValueError("提交入库时资源 ID 缺失，请联系开发人员排查")
 
-        # L1：冲突预检——当日已存在的 ACTUAL 用量与本次待写入 (task, resource)
-        # 配对比对，命中即抛 409，避免触碰唯一约束后由数据库抛 500。
-        alloc_pairs = {
-            (item.task.id, cast(int, resource_map[item.resource_name].id))
-            for item in batch.allocated_items
-        }
-        if alloc_pairs:
-            existing_usages = (
-                await self.session.exec(
-                    project_filter(
-                        select(TaskResourceUsage).where(
-                            TaskResourceUsage.usage_date == batch.usage_date,
-                            TaskResourceUsage.usage_type == UsageType.ACTUAL,
-                            col(TaskResourceUsage.task_id).in_({
-                                tid for tid, _ in alloc_pairs
-                            }),
-                        ),
-                        TaskResourceUsage,
-                        self.project_id,
-                    )
-                )
-            ).all()
-            existing_by_pair = {(u.task_id, u.resource_id): u for u in existing_usages}
-            conflict_pairs = [pair for pair in alloc_pairs if pair in existing_by_pair]
-            if conflict_pairs:
-                conflict_tasks = (
-                    await self.session.exec(
-                        project_filter(
-                            select(Task).where(
-                                col(Task.id).in_({tid for tid, _ in conflict_pairs})
-                            ),
-                            Task,
-                            self.project_id,
-                        )
-                    )
-                ).all()
-                task_name_by_id = {t.id: t.name for t in conflict_tasks}
-                resource_name_by_id: dict[int, str] = {}
-                for name, resource in resource_map.items():
-                    if resource.id is not None:
-                        resource_name_by_id[resource.id] = name
-                detail_lines = []
-                for tid, rid in conflict_pairs[:10]:
-                    usage = existing_by_pair[(tid, rid)]
-                    source = (
-                        f"日报批次 {str(usage.batch_id)[:8]}"
-                        if usage.batch_id
-                        else "手工录入"
-                    )
-                    detail_lines.append(
-                        f"任务「{task_name_by_id.get(tid, f'#{tid}')}」× "
-                        f"资源「{resource_name_by_id.get(rid, f'#{rid}')}」"
-                        f"已有 {usage.quantity}（{source}）"
-                    )
-                suffix = (
-                    f" 等 {len(conflict_pairs)} 项" if len(conflict_pairs) > 10 else ""
-                )
-                raise SubmitConflictError(
-                    "提交失败：该日期已存在相同的资源使用记录"
-                    "（同一工序/资源/日期/类型仅允许一条）："
-                    + "；".join(detail_lines)
-                    + suffix
-                    + "。请到「资源使用录入-历史」核对原记录，"
-                    "删除或修改后重新提交。"
-                )
-
         # 插入 resource_usage
-        # 同一 (任务, 资源) 的分组合并为一条用量；若存在多种货物类别则拒绝，
-        # 避免触碰 (project, task, resource, date, type) 唯一约束或静默丢标。
+        # 同一批次内同一 (任务, 资源) 的分组合并为一条用量（避免同批重复分配静默丢标）；
+        # 跨批次的同日重复数据不再校验拦截，直接写入。
         alloc_groups: dict[tuple[int, str], list[AllocateRespItem]] = defaultdict(list)
         for item in batch.allocated_items:
             alloc_groups[(item.task.id, item.resource_name)].append(item)

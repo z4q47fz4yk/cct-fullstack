@@ -18,10 +18,19 @@ class TaskDependencyService:
     """任务依赖图服务
 
     使用 PostgreSQL 递归 CTE 优化图遍历查询，避免 N+1 问题。
+    默认操作实际任务表，也可注入计划任务模型以复用同一套图算法。
     """
 
-    @staticmethod
+    def __init__(
+        self,
+        task_model: type[Task] = Task,
+        dependency_model: type[TaskDependency] = TaskDependency,
+    ) -> None:
+        self.task_model = task_model
+        self.dependency_model = dependency_model
+
     async def get_predecessor_ids(
+        self,
         session: AsyncSession,
         task_id: int,
         project_id: int,
@@ -35,22 +44,23 @@ class TaskDependencyService:
             project_id: 项目ID
             max_depth: 最大递归深度
         """
+        dep = self.dependency_model
         cte_stmt = (
             select(
-                col(TaskDependency.predecessor_id).label("pred_id"),
+                col(dep.predecessor_id).label("pred_id"),
                 literal_column("1").label("depth"),
             )
             .where(
-                TaskDependency.task_id == task_id,
-                TaskDependency.project_id == project_id,
+                dep.task_id == task_id,
+                dep.project_id == project_id,
             )
             .cte("pc", recursive=True)
         )
         child_stmt = (
-            select(TaskDependency.predecessor_id, cte_stmt.c.depth + 1)
-            .join(cte_stmt, (col(TaskDependency.task_id) == cte_stmt.c.pred_id))
+            select(dep.predecessor_id, cte_stmt.c.depth + 1)
+            .join(cte_stmt, (col(dep.task_id) == cte_stmt.c.pred_id))
             .where(
-                TaskDependency.project_id == project_id,
+                dep.project_id == project_id,
                 cte_stmt.c.depth < max_depth,
             )
         )
@@ -59,8 +69,8 @@ class TaskDependencyService:
         result = (await session.exec(stmt)).all()
         return cast(set[int], set(result))
 
-    @staticmethod
     async def get_successor_ids(
+        self,
         session: AsyncSession,
         task_id: int,
         project_id: int,
@@ -74,22 +84,23 @@ class TaskDependencyService:
             project_id: 项目ID
             max_depth: 最大递归深度
         """
+        dep = self.dependency_model
         cte_stmt = (
             select(
-                col(TaskDependency.task_id).label("task_id"),
+                col(dep.task_id).label("task_id"),
                 literal_column("1").label("depth"),
             )
             .where(
-                TaskDependency.predecessor_id == task_id,
-                TaskDependency.project_id == project_id,
+                dep.predecessor_id == task_id,
+                dep.project_id == project_id,
             )
             .cte("pc", recursive=True)
         )
         child_stmt = (
-            select(col(TaskDependency.task_id), cte_stmt.c.depth + 1)
-            .join(cte_stmt, col(TaskDependency.predecessor_id) == cte_stmt.c.task_id)
+            select(col(dep.task_id), cte_stmt.c.depth + 1)
+            .join(cte_stmt, col(dep.predecessor_id) == cte_stmt.c.task_id)
             .where(
-                TaskDependency.project_id == project_id,
+                dep.project_id == project_id,
                 cte_stmt.c.depth < max_depth,
             )
         )
@@ -101,8 +112,8 @@ class TaskDependencyService:
         result: Sequence[int] = (await session.exec(stmt)).all()
         return set(result)
 
-    @staticmethod
     async def _get_dependency_path(
+        self,
         session: AsyncSession,
         from_task_id: int,
         to_task_id: int,
@@ -118,28 +129,30 @@ class TaskDependencyService:
             project_id: 项目ID
             max_depth: 最大递归深度
         """
+        dep = self.dependency_model
+        table_name = dep.__tablename__
         cte = (
             select(
-                col(TaskDependency.predecessor_id).label("pred_id"),
-                literal_column("ARRAY[task_dependency.predecessor_id]").label("path"),
+                col(dep.predecessor_id).label("pred_id"),
+                literal_column(f"ARRAY[{table_name}.predecessor_id]").label("path"),
                 literal_column("1").label("depth"),
             )
             .where(
-                TaskDependency.task_id == to_task_id,
-                TaskDependency.project_id == project_id,
+                dep.task_id == to_task_id,
+                dep.project_id == project_id,
             )
             .cte("dp", recursive=True)
         )
         child = (
             select(
-                col(TaskDependency.predecessor_id).label("pred_id"),
-                cte.c.path.concat(TaskDependency.predecessor_id).label("path"),
+                col(dep.predecessor_id).label("pred_id"),
+                cte.c.path.concat(dep.predecessor_id).label("path"),
                 (cte.c.depth + literal(1)).label("depth"),
             )
-            .join(cte, cte.c.pred_id == TaskDependency.task_id)
+            .join(cte, cte.c.pred_id == dep.task_id)
             .where(
-                TaskDependency.project_id == project_id,
-                (col(TaskDependency.predecessor_id) != func.all_(cte.c.path))
+                dep.project_id == project_id,
+                (col(dep.predecessor_id) != func.all_(cte.c.path))
                 & (cte.c.depth < max_depth),
             )
         )
@@ -152,8 +165,8 @@ class TaskDependencyService:
             result.append(to_task_id)
         return result
 
-    @staticmethod
     async def would_create_cycle(
+        self,
         session: AsyncSession,
         task_id: int,
         predecessor_id: int,
@@ -172,20 +185,20 @@ class TaskDependencyService:
         if task_id == predecessor_id:
             return True, [task_id]
 
-        predecessor_ids = await TaskDependencyService.get_predecessor_ids(
+        predecessor_ids = await self.get_predecessor_ids(
             session, predecessor_id, project_id, max_depth
         )
 
         if task_id in predecessor_ids:
-            path = await TaskDependencyService._get_dependency_path(
+            path = await self._get_dependency_path(
                 session, task_id, predecessor_id, project_id, max_depth
             )
             return True, path
 
         return False, None
 
-    @staticmethod
     async def get_predecessors_map(
+        self,
         session: AsyncSession,
         task_ids: list[int],
         project_id: int,
@@ -197,17 +210,16 @@ class TaskDependencyService:
             task_ids: 任务ID列表
             project_id: 项目ID
         """
-        from sqlmodel import col
-
         if not task_ids:
             return {}
 
+        dep = self.dependency_model
         stmt = (
-            select(TaskDependency, Task)
-            .join(Task, col(TaskDependency.predecessor_id) == col(Task.id))
+            select(dep, self.task_model)
+            .join(self.task_model, col(dep.predecessor_id) == col(self.task_model.id))
             .where(
-                col(TaskDependency.task_id).in_(task_ids),
-                TaskDependency.project_id == project_id,
+                col(dep.task_id).in_(task_ids),
+                dep.project_id == project_id,
             )
         )
         results = (await session.exec(stmt)).all()

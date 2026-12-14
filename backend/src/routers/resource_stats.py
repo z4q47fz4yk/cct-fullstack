@@ -14,7 +14,11 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.dependencies.public.project import CurrentProject
 from src.dependencies.public.session import get_db_session
 from src.models.resource_usage import UsageType
-from src.schemas.resource_stats import CarbonGranularity, CarbonStatsResp
+from src.schemas.resource_stats import (
+    CarbonGranularity,
+    CarbonScopeStatsResp,
+    CarbonStatsResp,
+)
 from src.services.carbon_stats import CarbonStatsService
 
 router = APIRouter(
@@ -54,6 +58,14 @@ async def get_resource_usage_carbon_stats_endpoint(
         dt.date | None,
         Query(description="结束日期（不含）", alias="endDate"),
     ] = None,
+    block_id: Annotated[
+        int | None,
+        Query(description="区块ID（含该区块直挂工序及其下楼栋的工序）", alias="blockId"),
+    ] = None,
+    building_id: Annotated[
+        int | None,
+        Query(description="楼栋ID（仅该楼栋的工序，优先于 blockId）", alias="buildingId"),
+    ] = None,
 ) -> CarbonStatsResp:
     # 显式解析枚举，绕过 FastAPI StrEnum 解析问题；usage_type 必填
     try:
@@ -72,6 +84,35 @@ async def get_resource_usage_carbon_stats_endpoint(
             granularity=parsed_granularity,
             start_date=start_date,
             end_date=end_date,
+            block_id=block_id,
+            building_id=building_id,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.get(
+    "/stats/carbon-by-scope",
+    response_model=CarbonScopeStatsResp,
+    status_code=200,
+    summary="空间维度碳排放统计",
+    description=(
+        "按项目-区块-楼栋空间层级聚合碳排放与成本（含零排放的区块/楼栋）。"
+        "工序直挂区块计入区块级，关联楼栋计入楼栋级，未关联工序计入项目级（unassigned）。"
+    ),
+)
+async def get_resource_usage_carbon_scope_stats_endpoint(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    project: CurrentProject,
+    usage_type: Annotated[
+        str,
+        Query(description="使用类型过滤：ACTUAL / PLANNED", alias="usageType"),
+    ],
+) -> CarbonScopeStatsResp:
+    try:
+        parsed_usage_type = UsageType(usage_type)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    service = CarbonStatsService(session, project.id)
+    return await service.get_scope_stats(usage_type=parsed_usage_type)

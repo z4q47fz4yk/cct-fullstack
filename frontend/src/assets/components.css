@@ -988,12 +988,19 @@ dialog.modal[open] {
     vertical-align: middle;
   }
   & :where(thead tr) {
-    background: color-mix(in oklch, var(--color-base-content) 4%, transparent);
+    background: var(--color-primary);
   }
   & :where(thead th) {
-    color: var(--color-fg-muted);
+    color: var(--color-primary-content);
     font-weight: 600;
     font-size: 0.75rem;
+    border-bottom: none;
+  }
+  & :where(tbody tr:nth-child(odd)) {
+    background: var(--color-panel);
+  }
+  & :where(tbody tr:nth-child(even)) {
+    background: color-mix(in oklch, var(--color-base-content) 5%, transparent);
   }
   & :where(tbody tr) {
     border-bottom: 1px solid color-mix(in oklch, var(--color-base-content) 6%, transparent);
@@ -1002,11 +1009,24 @@ dialog.modal[open] {
     border-bottom: none;
   }
   & :where(tbody tr:hover) {
-    background: color-mix(in oklch, var(--color-base-content) 3%, transparent);
+    background: color-mix(in oklch, var(--color-primary) 9%, transparent);
+  }
+  /* 蓝底表头上的排序按钮与升降序徽标保持高对比可读 */
+  & :where(thead th) .sort-th {
+    color: var(--color-primary-content);
+  }
+  & :where(thead th) .sort-th:hover,
+  & :where(thead th) .sort-th.active {
+    color: #fff;
+    text-decoration: underline;
+  }
+  & :where(thead th) .sort-tag {
+    background: rgb(255 255 255 / 0.22);
+    color: #fff;
   }
   /* 行选中（设计稿 tr.selected）：主色软底，仅作视觉类由父组件控制 */
   & :where(tbody tr.selected) {
-    background: color-mix(in oklch, var(--color-primary) 10%, transparent) !important;
+    background: color-mix(in oklch, var(--color-primary) 14%, transparent) !important;
   }
   & :where(tbody tr.selected) :where(td) {
     color: var(--color-primary);
@@ -1030,7 +1050,7 @@ dialog.modal[open] {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: var(--color-base-200);
+    background: var(--color-primary);
   }
 }
 

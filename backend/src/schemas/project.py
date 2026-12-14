@@ -27,6 +27,9 @@ class ProjectFields:
     Description = Annotated[
         str | None, Field(default=None, max_length=500, description="项目描述")
     ]
+    ImageData = Annotated[
+        str | None, Field(default=None, description="项目图片（data URL / base64）")
+    ]
     LandArea = Annotated[
         float | None, Field(default=None, ge=0, description="占地面积（m²）")
     ]
@@ -99,6 +102,9 @@ class ProjectFields:
         float | None,
         Field(default=None, ge=0, description="施工阶段总碳排放量限额（tCO₂e）"),
     ]
+    TotalCostLimit = Annotated[
+        float | None, Field(default=None, ge=0, description="施工阶段总成本指标（万元）")
+    ]
     HousingResourceId = Annotated[
         int | None, Field(default=None, description="临时用房资源ID")
     ]
@@ -127,6 +133,7 @@ class ProjectBase(SQLModel):
 
     name: ProjectFields.Name
     description: ProjectFields.Description
+    image_data: ProjectFields.ImageData
     land_area: ProjectFields.LandArea
     building_area: ProjectFields.BuildingArea
     province: ProjectFields.Province
@@ -150,6 +157,7 @@ class ProjectBase(SQLModel):
     actual_start_date: ProjectFields.ActualStartDate
     actual_completion_date: ProjectFields.ActualCompletionDate
     construction_carbon_emission_limit: ProjectFields.ConstructionCarbonEmissionLimit
+    total_cost_limit: ProjectFields.TotalCostLimit
     housing_resource_id: ProjectFields.HousingResourceId
     water_resource_id: ProjectFields.WaterResourceId
     electricity_resource_id: ProjectFields.ElectricityResourceId
@@ -189,6 +197,7 @@ class ProjectUpdate(SQLModel):
 
     # DB nullable 字段：可显式传 null 表示清空
     description: ProjectFields.Description = Field(default=None)
+    image_data: ProjectFields.ImageData = Field(default=None)
     land_area: ProjectFields.LandArea = Field(default=None)
     building_area: ProjectFields.BuildingArea = Field(default=None)
     province: ProjectFields.Province = Field(default=None)
@@ -225,6 +234,7 @@ class ProjectUpdate(SQLModel):
     construction_carbon_emission_limit: ProjectFields.ConstructionCarbonEmissionLimit = Field(
         default=None
     )  # noqa: E501
+    total_cost_limit: ProjectFields.TotalCostLimit = Field(default=None)
     housing_resource_id: ProjectFields.HousingResourceId = Field(default=None)
     water_resource_id: ProjectFields.WaterResourceId = Field(default=None)
     electricity_resource_id: ProjectFields.ElectricityResourceId = Field(default=None)

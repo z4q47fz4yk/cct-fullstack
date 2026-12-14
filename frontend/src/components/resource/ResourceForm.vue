@@ -88,6 +88,12 @@ function handleCategoryChange() {
     case 'transport':
       unit.value = '(km·t)⁻¹'
       break
+    case 'temporary_facility':
+      unit.value = '间'
+      break
+    case 'carbon_price':
+      unit.value = 'tCO₂e'
+      break
     default:
       unit.value = ''
   }

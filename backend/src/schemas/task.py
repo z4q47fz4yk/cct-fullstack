@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import Field, field_validator
 
 from src.schemas.public.mixin import CamelCaseRespMixin, TimeStampRespMixin
+from src.schemas.public.validators import reject_explicit_none
 from src.schemas.tag import TagResp
 
 
@@ -54,8 +55,14 @@ class TaskBaseFields:
     Duration = Annotated[
         float, Field(ge=0.5, multiple_of=0.5, description="工期（天），最小0.5天")
     ]
-    Code = Annotated[str, Field(max_length=20, description="任务编码，如 TC-001")]
+    Code = Annotated[
+        str, Field(min_length=1, max_length=20, description="工序编码（自定义，如 TC-001）")
+    ]
+    SortOrder = Annotated[int, Field(description="排序号（越小越靠前）")]
     Description = Annotated[str, Field(max_length=500, description="任务详细描述")]
+    Category = Annotated[
+        str, Field(max_length=50, description="任务类别（自由文本，如：土建、安装、装饰）")
+    ]
     Completed = Annotated[float, Field(ge=0.0, le=1.0, description="完成度 0-1")]
 
 
@@ -67,27 +74,28 @@ class TaskBase(CamelCaseRespMixin):
 
 
 class TaskCreate(TaskBase):
-    """创建任务请求 Schema - 继承 TaskBase，添加带默认值的字段"""
+    """创建任务请求 Schema - 继承 TaskBase，编码必填自定义，其余带默认值"""
 
-    # 通过 default=None 向前端表明可以不传值，不设置 `| None` 表明不可以传 null
-    # 通过 None 来向后端表明这个值前端没有传
-    code: Annotated[TaskBaseFields.Code, Field(default=None)]
+    code: TaskBaseFields.Code
     description: TaskBaseFields.Description = ""
+    category: TaskBaseFields.Category = ""
     completed: TaskBaseFields.Completed = 0.0
+    sort_order: TaskBaseFields.SortOrder = 0
     predecessor_ids: list[int] | None = Field(
         default=None, description="前置任务ID列表"
     )
-    block_id: int | None = Field(default=None, description="关联区块ID（可选）")
+    block_ids: list[int] | None = Field(
+        default=None, description="关联区块ID列表（可多选）"
+    )
     building_id: int | None = Field(default=None, description="关联楼栋ID（可选）")
 
     @field_validator("code")
     @classmethod
-    def validate_code_not_auto(cls, v: str | None) -> str | None:
-        """验证用户自定义编码不能以 AUTO 开头（保留给系统自动生成）"""
-        if v is not None and v.upper().startswith("AUTO"):
-            raise ValueError(
-                "用户自定义编码不能以 'AUTO' 开头，该前缀保留给系统自动生成"
-            )
+    def validate_code_not_blank(cls, v: str) -> str:
+        """去除首尾空白，禁止纯空白编码。"""
+        v = v.strip()
+        if not v:
+            raise ValueError("工序编码不能为空")
         return v
 
 
@@ -108,26 +116,31 @@ class TaskUpdate(CamelCaseRespMixin):
     code: Annotated[TaskBaseFields.Code, Field(default=None)]
     name: Annotated[TaskBaseFields.Name, Field(default=None)]
     duration: Annotated[TaskBaseFields.Duration, Field(default=None)]
+    category: Annotated[TaskBaseFields.Category, Field(default=None)]
     completed: Annotated[TaskBaseFields.Completed, Field(default=None)]
+    sort_order: Annotated[TaskBaseFields.SortOrder, Field(default=None)]
 
     # DB nullable 字段：可显式传 null 表示清空
     description: TaskBaseFields.Description | None = Field(default=None)
-    block_id: int | None = Field(
-        default=None, description="关联区块ID（null 解除关联）"
+    block_ids: list[int] | None = Field(
+        default=None, description="关联区块ID列表（空数组清空关联）"
     )
     building_id: int | None = Field(
         default=None, description="关联楼栋ID（null 解除关联）"
     )
 
-    @field_validator("code")
+    @field_validator(
+        "code", "name", "duration", "category", "completed", "sort_order", mode="before"
+    )
     @classmethod
-    def validate_code_not_auto(cls, v: str | None) -> str | None:
-        """验证用户自定义编码不能以 AUTO 开头（保留给系统自动生成）"""
-        if v is not None and v.upper().startswith("AUTO"):
-            raise ValueError(
-                "用户自定义编码不能以 'AUTO' 开头，该前缀保留给系统自动生成"
-            )
-        return v
+    def validate_not_null_fields(cls, value: object, info):
+        """拒绝数据库非空字段收到显式 null；编码去首尾空白。"""
+        value = reject_explicit_none(value, info)
+        if info.field_name == "code" and isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("工序编码不能为空")
+        return value
 
 
 class TaskSummary(CamelCaseRespMixin):
@@ -158,8 +171,12 @@ class TaskResp(TaskBase, TimeStampRespMixin):
     id: int = Field(description="任务ID")
     code: str = Field(description="任务编码，如 TC-001")
     description: str = Field(description="任务详细描述")
+    category: str = Field(description="任务类别")
     completed: float = Field(description="完成度 0-1")
-    block_id: int | None = Field(description="关联区块ID（未关联为 null）")
+    sort_order: int = Field(description="排序号（越小越靠前）")
+    block_ids: list[int] = Field(
+        default_factory=list, description="关联区块ID列表"
+    )
     building_id: int | None = Field(description="关联楼栋ID（未关联为 null）")
 
     predecessors: list[TaskDependencyInfo] = Field(description="前置任务依赖列表")

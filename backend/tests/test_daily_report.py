@@ -594,28 +594,24 @@ async def _usage_count_for_date(db_session: AsyncSession) -> int:
     return count
 
 
-async def test_submit_duplicate_conflict_409(
+async def test_submit_duplicate_allowed(
     daily_report_csv: bytes,
     resources_for_report,
     tasks_for_report,
     client: AsyncClient,
     db_session: AsyncSession,
 ):
-    """不同文件名、同日期、同工序同资源重复导入 → 409（L1 冲突预检）。"""
+    """不同文件名、同日期、同工序同资源重复导入 → 不做校验，正常写入 200。"""
     first = await _import_once(client, daily_report_csv, "report-1.csv", 20001)
     resp = await client.post(_url() + f"/batches/{first}/submit")
     assert resp.status_code == 200, resp.text
 
     second = await _import_once(client, daily_report_csv, "report-2.csv", 20001)
     resp = await client.post(_url() + f"/batches/{second}/submit")
-    assert resp.status_code == 409, resp.text
-    detail = resp.json()["detail"]
-    assert "已存在相同的资源使用记录" in detail
-    assert "DR-T1" in detail
-    assert "dr-r1" in detail
+    assert resp.status_code == 200, resp.text
 
-    # 原有用量未被翻倍
-    assert await _usage_count_for_date(db_session) == 1
+    # 同日重复记录允许并存
+    assert await _usage_count_for_date(db_session) == 2
 
 
 async def test_submit_same_file_reimport_409(

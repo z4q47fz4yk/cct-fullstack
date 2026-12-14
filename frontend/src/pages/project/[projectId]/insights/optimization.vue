@@ -36,7 +36,6 @@ definePage({
     icon: 'scatter_plot',
     showInNav: true,
     parentName: '/project/[projectId]/insights',
-    group: '计划阶段',
     navOrder: 1,
   },
 })

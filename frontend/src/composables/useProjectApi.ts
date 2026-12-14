@@ -79,9 +79,12 @@ export function useProjectApi() {
   async function invalidateProject() {
     const id = currentProjectId.value
     if (id === null) return
-    await queryCache.invalidateQueries({
-      key: getProjectQueryKey({ path: { id } }),
-    })
+    await Promise.all([
+      queryCache.invalidateQueries({
+        key: getProjectQueryKey({ path: { id } }),
+      }),
+      queryCache.invalidateQueries({ key: listProjectsQueryKey() }),
+    ])
   }
 
   // ── 更新项目 ─────────────────────────────────────────
@@ -113,9 +116,9 @@ export function useProjectApi() {
 
   const isDeletingProject = computed(() => deleteStatus.value === 'loading')
 
-  async function deleteProject() {
-    const id = currentProjectId.value
-    if (id === null) throw new Error('当前不在项目上下文中')
+  async function deleteProject(targetId?: number) {
+    const id = targetId ?? currentProjectId.value
+    if (id === null || id === undefined) throw new Error('缺少要删除的项目 ID')
     return await deleteProjectRaw({ path: { id } })
   }
 

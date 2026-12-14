@@ -131,8 +131,9 @@ Apply project filter at the start of every router/service query that touches a p
 |---|---|
 | `task` | `UNIQUE(project_id, code)` (was globally UNIQUE on code) |
 | `resource` | `UNIQUE(project_id, name)` (was globally UNIQUE on name) |
-| `task_resource_usage` | `UNIQUE(project_id, task_id, resource_id, usage_date)` |
 | `resource_constraint` | `UNIQUE(project_id, resource_id)` |
+
+(`task_resource_usage` has no unique constraint: same-day duplicate usage records are allowed on import.)
 
 The global `task_code_seq` sequence is still shared; since `(project_id, code)` is now unique, the same `AUTO-N` can appear in multiple projects.
 
@@ -142,7 +143,7 @@ The global `task_code_seq` sequence is still shared; since `(project_id, code)` 
 - `Task` — Construction tasks with dependencies (`project_id`, `code`, `name`, `duration`, `completed`)
 - `TaskDependency` — M:N self-ref on `task`, has its own `project_id`
 - `Resource` — Per-project (not shared); `(project_id, name)` unique
-- `TaskResourceUsage` — Per-task-per-day consumption; `(project_id, task_id, resource_id, usage_date)` unique
+- `TaskResourceUsage` — Per-task-per-day consumption; `(project_id, task_id, resource_id, usage_date, usage_type)` non-unique (import does not reject duplicates)
 - `ImportBatch` — Daily report import tracking, scoped to a project
 - `ResourceConstraint` — Per-project resource daily usage limits
 - `OptimizationRun` — NSGA-II run record, project-scoped

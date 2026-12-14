@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import ReviewTable from '@/components/daily-report/ReviewTable.vue'
 import ReportSteps from '@/components/daily-report/ReportSteps.vue'
-import PageHead from '@/components/common/PageHead.vue'
 import { useDailyReportStoreV2 } from '@/stores/report'
 
 definePage({
@@ -41,7 +40,6 @@ async function goToAllocate() {
 
 <template>
   <div class="p-6 pb-24">
-    <PageHead title="核对资源" subtitle="确认解析出的资源数据" />
     <div v-if="store.mappingDecision.length === 0" class="text-center py-8">
       <div
         class="w-20 h-20 rounded-full bg-base-200 flex items-center justify-center mx-auto mb-4 border border-base-300"

@@ -4,13 +4,17 @@ from sqlmodel import col, desc, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel.sql.expression import SelectOfScalar
 
+from src.models.resource import Resource, ResourceCategory
 from src.models.resource_usage import ManualSubmissionBatch, TaskResourceUsage
+from src.models.task import Task
 from src.schemas.resource_usage import (
     ManualSubmissionBatchResp,
     ResourceUsageBatchCreate,
+    ResourceUsageBatchItem,
     ResourceUsageFilter,
     ResourceUsageUpdate,
 )
+from src.services.task_code import TaskCodeService
 from src.utils.query import project_count_filter, project_filter
 
 
@@ -47,7 +51,10 @@ class ResourceUsageService:
     async def batch_create(
         self, data: ResourceUsageBatchCreate
     ) -> tuple[ManualSubmissionBatch, list[TaskResourceUsage]]:
-        """Batch create resource usage records with a manual submission batch."""
+        """Batch create resource usage records with a manual submission batch.
+
+        导入不做校验拦截：未匹配的工序/资源按名称查找或自动创建；同日重复数据直接写入。
+        """
         if not data.items:
             raise ValueError("至少需要一条资源使用记录")
 
@@ -59,11 +66,18 @@ class ResourceUsageService:
         self.session.add(batch)
         await self.session.flush()
 
+        task_by_id, task_by_label = await self._load_task_lookup()
+        resource_by_id, resource_by_name = await self._load_resource_lookup()
+
         usages: list[TaskResourceUsage] = []
         for item in data.items:
+            task_id = await self._resolve_task_id(item, task_by_id, task_by_label)
+            resource_id = await self._resolve_resource_id(
+                item, resource_by_id, resource_by_name
+            )
             usage = TaskResourceUsage(
-                task_id=item.task_id,
-                resource_id=item.resource_id,
+                task_id=task_id,
+                resource_id=resource_id,
                 usage_date=item.usage_date,
                 quantity=item.quantity,
                 usage_type=item.usage_type,
@@ -79,19 +93,118 @@ class ResourceUsageService:
         usages_reloaded = (
             await self.session.exec(
                 project_filter(
-                    select(TaskResourceUsage).where(
-                        col(TaskResourceUsage.id).in_([u.id for u in usages])
-                    ),
+                    select(TaskResourceUsage)
+                    .where(TaskResourceUsage.manual_batch_id == batch.id)
+                    .order_by(col(TaskResourceUsage.id).asc()),
                     TaskResourceUsage,
                     self.project_id,
                 )
             )
         ).all()
-        usage_map = {u.id: u for u in usages_reloaded}
-        usages = [usage_map[u.id] for u in usages if u.id is not None]
+        usages = list(usages_reloaded)
         await self.session.refresh(batch)
 
         return batch, usages
+
+    async def _load_task_lookup(
+        self,
+    ) -> tuple[dict[int, Task], dict[str, Task]]:
+        """加载项目内工序，供批量创建时按 ID / 名称 / 编码快速匹配。"""
+        rows = (
+            await self.session.exec(
+                project_filter(select(Task), Task, self.project_id)
+            )
+        ).all()
+        by_id = {t.id: t for t in rows if t.id is not None}
+        by_label: dict[str, Task] = {}
+        for t in rows:
+            if t.name:
+                by_label.setdefault(t.name.strip(), t)
+            if t.code:
+                by_label.setdefault(t.code.strip().lower(), t)
+        return by_id, by_label
+
+    async def _load_resource_lookup(
+        self,
+    ) -> tuple[dict[int, Resource], dict[str, Resource]]:
+        """加载项目内资源，供批量创建时按 ID / 名称快速匹配。"""
+        rows = (
+            await self.session.exec(
+                project_filter(select(Resource), Resource, self.project_id)
+            )
+        ).all()
+        by_id = {r.id: r for r in rows if r.id is not None}
+        by_name = {r.name.strip(): r for r in rows}
+        return by_id, by_name
+
+    async def _resolve_task_id(
+        self,
+        item: ResourceUsageBatchItem,
+        by_id: dict[int, Task],
+        by_label: dict[str, Task],
+    ) -> int:
+        """解析工序 ID：优先按 ID，其次按名称/编码，未匹配则自动创建。"""
+        if item.task_id is not None and item.task_id in by_id:
+            return item.task_id
+
+        label = (item.task_name or "").strip()
+        if label:
+            existing = by_label.get(label) or by_label.get(label.lower())
+            if existing is not None and existing.id is not None:
+                return existing.id
+
+        # 未匹配到工序：自动创建（短名称优先作为编码，否则用 AUTO-N 序列编码）
+        code = (
+            label
+            if 0 < len(label) <= 20 and label.lower() not in by_label
+            else await TaskCodeService.generate_task_code(self.session)
+        )
+        task = Task(
+            project_id=self.project_id,
+            code=code,
+            name=label[:100] or "未命名工序",
+            duration=1.0,
+            completed=0.0,
+        )
+        self.session.add(task)
+        await self.session.flush()
+        assert task.id is not None
+        by_id[task.id] = task
+        by_label[label or task.name] = task
+        by_label[task.name] = task
+        by_label[task.code.lower()] = task
+        return task.id
+
+    async def _resolve_resource_id(
+        self,
+        item: ResourceUsageBatchItem,
+        by_id: dict[int, Resource],
+        by_name: dict[str, Resource],
+    ) -> int:
+        """解析资源 ID：优先按 ID，其次按名称，未匹配则自动创建。"""
+        if item.resource_id is not None and item.resource_id in by_id:
+            return item.resource_id
+
+        name = (item.resource_name or "").strip()
+        existing = by_name.get(name) if name else None
+        if existing is not None and existing.id is not None:
+            return existing.id
+
+        resource = Resource(
+            project_id=self.project_id,
+            name=name[:100] or "未命名资源",
+            description="",
+            category=ResourceCategory.material,
+            unit=(item.resource_unit or "1")[:20],
+            unit_price=item.resource_unit_price or 0.0,
+            carbon_factor=item.resource_carbon_factor or 0.0,
+        )
+        self.session.add(resource)
+        await self.session.flush()
+        assert resource.id is not None
+        by_id[resource.id] = resource
+        by_name[resource.name] = resource
+        return resource.id
 
     async def get_by_id(self, id: int) -> TaskResourceUsage | None:
         """Get resource usage by ID (scoped to project)."""

@@ -2,13 +2,13 @@
 /**
  * UsageEntrySummary - 活动数据列表卡片（设计稿 view-entry-plan / view-entry-actual）
  *
- * 结构对齐 HTML 模板：card-head（标题 + 移除批次）、工具行（模板下载/导入/新增/
- * 批量删除 + 阶段 tab + 日期）、全宽数据表格（复选框 / 阶段 / 工序 / 资源名称 /
- * 用量 / 单位 / 单价 / 成本 / 碳排放因子 / 碳排放量 / 使用日期 / 操作）、底部分页。
+ * 结构对齐 HTML 模板：标题行（标题 + 移除批次）、阶段 tab、工具行（模板下载/导入/新增/
+ * 批量删除 + 类别筛选 + 日期筛选）、数据表格（复选框 / 阶段 / 类别 / 工序编码 / 资源名称 / 用量 /
+ * 单位 / 单价 / 碳排放因子 / 成本 / 碳排放量 / 使用日期 / 操作，资源名称左对齐、其余居中）、底部分页。
  *
- * 数据行 = 当日已保存记录（当前口径） ∪ 待提交日报批次条目；
- * 导入 / 新增 / 编辑 / 删除 均立即写入后端并刷新列表（不再有"待提交手动行"），
- * 碳排放量 = 用量 × 碳排放因子 / 1000（与「碳排放计算结果」统计卡同口径）。
+ * 数据行 = 已保存记录（当前筛选） ∪ 待提交日报批次条目；
+ * 使用日期在新增/编辑弹窗内维护（未选筛选日期时默认今天）；
+ * 导入不做校验拦截：未匹配工序/资源由后端按名称自动创建，同日重复数据直接保存。
  *
  * 日报 store（stores/report.ts）由本组件直接读取；已保存记录由父组件传入。
  */
@@ -25,6 +25,7 @@ import { FETCH_ALL_PAGE_SIZE } from '@/constants/pagination'
 import {
   listResourcesQuery,
   listResourceUsagesQueryKey,
+  listTasksQueryKey,
   parseDailyReportMutation,
   batchCreateResourceUsageMutation,
   updateResourceUsageMutation,
@@ -34,6 +35,7 @@ import type { ResourceUsageWithTagsResp, UsageType } from '@/client/types.gen'
 import type { ResourceCategory } from '@/types/resource'
 import { categoryConfigMap } from '@/types/resource'
 import { fmtNumber } from '@/utils/format'
+import { todayIsoLocal } from '@/utils/date'
 import {
   isMonitorMaterialTemplate,
   parseMonitorMaterialTemplate,
@@ -47,12 +49,18 @@ import {
   type UsageStage,
 } from '@/utils/usageStage'
 import SegmentControl from '@/components/common/SegmentControl.vue'
+import DatePicker from '@/components/common/DatePicker.vue'
 import ResourceUsageEntryForm from './ResourceUsageEntryForm.vue'
 
-/** Excel 导入解析出的资源用量行（保存前结构） */
+/** Excel 导入解析出的资源用量行（保存前结构；未匹配工序/资源由后端按名称自动创建） */
 interface ImportedUsageRow {
-  task_id: number
-  resource_id: number
+  task_id?: number | null
+  task_name?: string
+  resource_id?: number | null
+  resource_name?: string
+  resource_unit?: string
+  resource_unit_price?: number
+  resource_carbon_factor?: number
   quantity: number
   usage_date?: string
   usage_type?: MonitorUsageType
@@ -66,6 +74,10 @@ interface TableRow {
   /** 已保存记录 id（saved 专属，用于编辑/删除） */
   id?: number
   taskId: number
+  /** 工序编码（未匹配时显示 “—”） */
+  taskCode?: string
+  /** 工序名称（用于 tooltip 展示） */
+  taskName?: string
   resourceName: string
   /** 资源类别（人工 / 机械 / 运输 / 材料 / 其他；资源未匹配时为空） */
   category?: ResourceCategory
@@ -86,11 +98,11 @@ interface TableRow {
 
 const usageDate = defineModel<string>('usageDate', { required: true })
 
-const { usageType, selectedTaskId, records } = defineProps<{
+const { usageType, selectedTaskIds = [], records } = defineProps<{
   /** 当前用量类型（决定列表标题与保存口径） */
   usageType: UsageType
-  /** 左侧选中的施工工序（导入日报时分配目标；null = 项目（全部）） */
-  selectedTaskId?: number | null
+  /** 左侧勾选的施工工序 ID 列表（空数组 = 全部工序；单选时作为日报导入目标） */
+  selectedTaskIds?: number[]
   /** 当前日期 + 口径的已保存记录（列表数据源，父组件查询） */
   records: ResourceUsageWithTagsResp[]
 }>()
@@ -101,14 +113,10 @@ const store = useDailyReportStoreV2()
 const { currentProjectId } = useProjectContext()
 const queryCache = useQueryCache()
 
-// 任务名 / 资源名映射
+// 任务清单（监测材料模板导入按分部工程名匹配工序；表格展示工序编码）
 const { tasks } = useScheduleApi()
-const taskMap = computed(() => {
-  const m = new Map<number, { code: string; name: string }>()
-  for (const t of tasks.value) m.set(t.id, { code: t.code ?? '', name: t.name })
-  return m
-})
-const { state: resourcesState } = useQuery(() =>
+const taskMap = computed(() => new Map(tasks.value.map((t) => [t.id, t])))
+const { state: resourcesState, refresh: refreshResources } = useQuery(() =>
   listResourcesQuery({
     path: { project_id: currentProjectId.value! },
     query: { per_page: FETCH_ALL_PAGE_SIZE },
@@ -168,82 +176,55 @@ const saving = ref(false)
 
 /**
  * 导入行立即保存：
- * - 数量 <= 0 的行跳过（后端 422）
- * - 与当前已加载窗口（同日期同口径）重复的行跳过；跨日期重复由后端 409 拦截并提示
+ * - 不做重复数据与数量校验，Excel 中的每一行原样提交保存；
+ * - 未匹配到已有工序/资源的行由后端按名称自动创建；
+ * - 日期优先取行内日期，其次页面筛选日期，最后默认今天。
  */
 async function saveImportedRows(rows: ImportedUsageRow[]) {
-  const dateOf = (r: ImportedUsageRow) => r.usage_date ?? usageDate.value
+  const dateOf = (r: ImportedUsageRow) => r.usage_date || usageDate.value || todayIsoLocal()
   const typeOf = (r: ImportedUsageRow) => r.usage_type ?? usageType
-  const keyOf = (r: ImportedUsageRow) =>
-    `${r.task_id}|${r.resource_id}|${dateOf(r)}|${typeOf(r)}`
 
-  const existingKeys = new Set(
-    records.map((u) => `${u.taskId}|${u.resourceId}|${(u.usageDate ?? '').slice(0, 10)}|${u.usageType}`),
-  )
-
-  const valid: ImportedUsageRow[] = []
-  let skippedDup = 0
-  let skippedQty = 0
-  for (const r of rows) {
-    if (!(r.quantity > 0)) {
-      skippedQty++
-      continue
-    }
-    if (existingKeys.has(keyOf(r))) {
-      skippedDup++
-      continue
-    }
-    valid.push(r)
-  }
-
-  if (valid.length === 0) {
-    notifyError({
-      title: '没有可保存的数据',
-      description:
-        skippedDup > 0
-          ? `${skippedDup} 行与已保存记录重复，已跳过`
-          : '请检查数量是否有效',
-    })
-    return
-  }
+  if (rows.length === 0) return
 
   saving.value = true
   try {
+    // 批次名优先取页面筛选日期；未选择页面日期时取首行使用日期
+    const batchDate = usageDate.value || dateOf(rows[0]!)
     await createBatch({
       path: { project_id: currentProjectId.value! },
       body: {
-        name: `Excel导入 - ${usageDate.value}`,
-        items: valid.map((r) => ({
-          task_id: r.task_id,
-          resource_id: r.resource_id,
+        name: `Excel导入 - ${batchDate}`,
+        items: rows.map((r) => ({
+          task_id: r.task_id || null,
+          task_name: r.task_name,
+          resource_id: r.resource_id || null,
+          resource_name: r.resource_name,
+          resource_unit: r.resource_unit,
+          resource_unit_price: r.resource_unit_price,
+          resource_carbon_factor: r.resource_carbon_factor,
           usage_date: dateOf(r),
           quantity: r.quantity,
           usage_type: typeOf(r),
         })),
       },
     })
-    await invalidateUsages()
+    // 自动创建的工序/资源需同步刷新，保证列表立即显示工序编码与资源信息
+    await Promise.all([
+      invalidateUsages(),
+      refreshResources(),
+      queryCache.invalidateQueries({
+        key: listTasksQueryKey({ path: { project_id: currentProjectId.value! } }),
+      }),
+    ])
     notifySuccess({
       title: '导入成功',
-      description: `已保存 ${valid.length} 条资源用量${
-        skippedDup > 0 || skippedQty > 0
-          ? `（跳过重复 ${skippedDup} 条、无效数量 ${skippedQty} 条）`
-          : ''
-      }`,
+      description: `已保存 ${rows.length} 条资源用量`,
     })
   } catch (e) {
-    const err = e as { status?: number }
     await invalidateUsages()
     notifyError({
       title: '保存失败',
-      description:
-        err?.status === 409
-          ? '部分记录与已有数据重复（同工序同资源同日期同口径），已保存的记录已刷新'
-          : err?.status === 422
-            ? '存在无效的工序或资源引用，请检查后再试'
-            : e instanceof Error
-              ? e.message
-              : '请检查文件内容',
+      description: e instanceof Error ? e.message : '请检查文件内容',
     })
   } finally {
     saving.value = false
@@ -292,6 +273,7 @@ async function handleImportFileChange(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file || importing.value) return
+  // 监测材料模板从 Excel「使用日期」列读取日期（留空则用页面筛选日期或今天），无需先选页面日期
   if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
     notifyError({ title: '文件格式不支持', description: '请选择 .xlsx / .xls / .csv 文件' })
     return
@@ -318,121 +300,71 @@ async function handleImportFileChange(event: Event) {
 
 // ─── 监测材料模板导入（前端解析：分部工程 → 工序、名称 → 资源） ──
 
-/** 分部工程名 → 工序 id（精确名优先，其次互相包含的模糊匹配） */
+/** 工序名称 / 编码 → 工序 id（精确名或编码优先，其次互相包含的模糊匹配） */
 function matchTaskIdByDivision(division: string): number | null {
   const list = tasks.value
-  const exact = list.find((t) => t.name.trim() === division)
+  const key = division.trim()
+  const exact =
+    list.find((t) => t.name.trim() === key) ??
+    list.find((t) => (t.code ?? '').trim().toLowerCase() === key.toLowerCase())
   if (exact) return exact.id
   const fuzzy = list.find(
-    (t) => t.name.length >= 2 && (t.name.includes(division) || division.includes(t.name)),
+    (t) => t.name.length >= 2 && (t.name.includes(key) || key.includes(t.name)),
   )
   return fuzzy?.id ?? null
 }
 
 async function importMonitorMaterial(buffer: ArrayBuffer) {
-  const { rows, errors } = parseMonitorMaterialTemplate(buffer)
+  const { rows } = parseMonitorMaterialTemplate(buffer)
   if (rows.length === 0) {
     notifyError({
       title: '未解析到有效数据行',
-      description: errors.slice(0, 3).join('；') || '请按模板要求填写后再导入',
+      description: '请按模板要求填写后再导入',
     })
     return
   }
 
-  // 分部工程 → 工序
-  const taskIdByDivision = new Map<string, number>()
-  const unmatchedDivisions: string[] = []
-  for (const division of new Set(rows.map((r) => r.division))) {
-    const id = matchTaskIdByDivision(division)
-    if (id == null) unmatchedDivisions.push(division)
-    else taskIdByDivision.set(division, id)
-  }
+  // 不做工序/资源匹配、日期缺失或重复数据校验：未匹配的由后端按名称自动创建，每行原样保存
+  const imported: ImportedUsageRow[] = rows.map((r) => ({
+    task_id: matchTaskIdByDivision(r.division),
+    task_name: r.division,
+    resource_id: resourceIdByName.value.get(r.name) ?? resourceIdByName.value.get(r.name.trim()) ?? null,
+    resource_name: r.name,
+    resource_unit: r.unit || undefined,
+    resource_unit_price: r.unitPrice ?? undefined,
+    resource_carbon_factor: r.carbonFactor ?? undefined,
+    quantity: r.quantity,
+    usage_date: r.date ?? undefined,
+    usage_type: r.usageType ?? undefined,
+  }))
 
-  // 行 → 保存行（同工序同资源同日期同口径合并数量）
-  const merged = new Map<string, ImportedUsageRow>()
-  const unmatchedResources: string[] = []
-  let skipped = 0
-  for (const r of rows) {
-    const taskId = taskIdByDivision.get(r.division)
-    const resourceId =
-      resourceIdByName.value.get(r.name) ?? resourceIdByName.value.get(r.name.trim())
-    if (taskId == null || resourceId == null) {
-      skipped++
-      if (resourceId == null && !unmatchedResources.includes(r.name)) {
-        unmatchedResources.push(r.name)
-      }
-      continue
-    }
-    const key = `${taskId}|${resourceId}|${r.date ?? usageDate.value}|${r.usageType ?? usageType}`
-    const existing = merged.get(key)
-    if (existing) existing.quantity += r.quantity
-    else
-      merged.set(key, {
-        task_id: taskId,
-        resource_id: resourceId,
-        quantity: r.quantity,
-        usage_date: r.date ?? undefined,
-        usage_type: r.usageType ?? undefined,
-      })
-  }
-
-  const imported = Array.from(merged.values()).filter((r) => r.quantity !== 0)
-  const problems: string[] = []
-  if (unmatchedDivisions.length > 0) {
-    problems.push(
-      `分部工程未匹配工序（已跳过 ${skipped} 行）：${unmatchedDivisions.slice(0, 5).join('、')}${unmatchedDivisions.length > 5 ? ' 等' : ''}`,
-    )
-  }
-  if (unmatchedResources.length > 0) {
-    problems.push(
-      `名称未匹配资源（已跳过）：${unmatchedResources.slice(0, 5).join('、')}${unmatchedResources.length > 5 ? ' 等' : ''}`,
-    )
-  }
-  problems.push(...errors.slice(0, 3))
-
-  if (imported.length > 0) {
-    await saveImportedRows(imported)
-  } else {
-    notifyError({ title: '没有可保存的数据', description: problems.join('；') || '请检查模板内容' })
-    return
-  }
-  if (problems.length > 0) {
-    notifyError({ title: '导入存在问题', description: problems.join('；') })
-  }
+  await saveImportedRows(imported)
 }
 
-// ─── 施工日报导入（后端解析：需先选择目标工序，保存到当前工序） ──
+// ─── 施工日报导入（后端解析：默认落到勾选工序，未单选时按文件名自动创建工序） ──
 
 async function importDailyReport(file: File) {
-  if (selectedTaskId == null) {
-    notifyError({ title: '请先选择工序', description: '在左侧「施工工序」中选择一个工序后再导入' })
-    return
-  }
+  const reportDate = usageDate.value || todayIsoLocal()
+  const targetTaskId = selectedTaskIds.length === 1 ? selectedTaskIds[0] : null
+  const fallbackTaskName = file.name.replace(/\.[^.]+$/, '') || '日报导入工序'
   const result = await parseDailyReport({
     path: { project_id: currentProjectId.value! },
-    body: { file, usage_date: usageDate.value, config_id: null },
+    body: { file, usage_date: reportDate, config_id: null },
   })
-  // 按资源名匹配项目资源（同名数量合并）；未匹配的列出提示
-  const merged = new Map<number, number>()
-  const unmatched: string[] = []
-  for (const item of result.parsedItems) {
-    const resourceId = resourceIdByName.value.get(item.resourceName)
-    if (resourceId === undefined) {
-      if (!unmatched.includes(item.resourceName)) unmatched.push(item.resourceName)
-      continue
+  // 同名资源数量合并；未匹配资源由后端按名称自动创建
+  const rows: ImportedUsageRow[] = result.parsedItems.map((item) => {
+    const resourceId = resourceIdByName.value.get(item.resourceName) ?? null
+    return {
+      task_id: targetTaskId,
+      task_name: fallbackTaskName,
+      resource_id: resourceId,
+      resource_name: item.resourceName,
+      resource_unit: item.resourceUnit || undefined,
+      quantity: item.quantity,
+      usage_date: reportDate,
     }
-    merged.set(resourceId, (merged.get(resourceId) ?? 0) + item.quantity)
-  }
-  const rows: ImportedUsageRow[] = Array.from(merged.entries())
-    .filter(([, qty]) => qty !== 0)
-    .map(([resource_id, quantity]) => ({ task_id: selectedTaskId, resource_id, quantity }))
-  if (unmatched.length > 0) {
-    notifyError({
-      title: `${result.parsedItems.length} 项中 ${unmatched.length} 项未匹配资源`,
-      description: `请先在「基础数据」中添加：${unmatched.slice(0, 5).join('、')}${unmatched.length > 5 ? ' 等' : ''}`,
-    })
-  }
-  if (rows.length > 0) await saveImportedRows(rows)
+  })
+  await saveImportedRows(rows)
 }
 
 // ─── 数据源归一化（摊平为表格行） ────────────────────────────
@@ -440,6 +372,7 @@ async function importDailyReport(file: File) {
 const tableRows = computed<TableRow[]>(() => {
   const rows: TableRow[] = []
   for (const [taskId, resourceQuantities] of store.allocatedResourceQuantities.entries()) {
+    const task = taskMap.value.get(taskId)
     for (const [resourceName, quantity] of Object.entries(resourceQuantities)) {
       if (quantity === 0) continue
       const res = resourceByName.value.get(resourceName)
@@ -447,6 +380,8 @@ const tableRows = computed<TableRow[]>(() => {
         key: `daily-${taskId}-${resourceName}`,
         source: 'daily',
         taskId,
+        taskCode: task?.code,
+        taskName: task?.name,
         resourceName,
         category: res?.category,
         subCategory: usageSubCategoryOf(
@@ -465,11 +400,14 @@ const tableRows = computed<TableRow[]>(() => {
   }
   for (const u of records) {
     const res = resourceMap.value.get(u.resourceId)
+    const task = taskMap.value.get(u.taskId)
     rows.push({
       key: `usage-${u.id}`,
       source: 'saved',
       id: u.id,
       taskId: u.taskId,
+      taskCode: task?.code,
+      taskName: task?.name,
       resourceName: res?.name ?? `资源 #${u.resourceId}`,
       category: res?.category,
       subCategory: usageSubCategoryOf(
@@ -498,10 +436,13 @@ const STAGE_OPTIONS = [
   { value: 'reduction', label: '减碳措施' },
 ] as const
 const stageFilter = ref<(typeof STAGE_OPTIONS)[number]['value']>('all')
-/** 工序（左侧侧栏）+ 阶段 tab 筛选后的行（类别下拉框的选项来源） */
+/** 工序（左侧侧栏多选）+ 阶段 tab 筛选后的行（类别下拉框的选项来源） */
 const stageRows = computed(() => {
   let rows = tableRows.value
-  if (selectedTaskId != null) rows = rows.filter((r) => r.taskId === selectedTaskId)
+  if (selectedTaskIds.length > 0) {
+    const idSet = new Set(selectedTaskIds)
+    rows = rows.filter((r) => idSet.has(r.taskId))
+  }
   if (stageFilter.value !== 'all') rows = rows.filter((r) => r.stage === stageFilter.value)
   return rows
 })
@@ -521,15 +462,63 @@ const categoryOptions = computed<string[]>(() => {
   }
   return Array.from(set)
 })
-// 切换 tab / 工序导致类别选项变化时，自动复位为「全部类别」
-watch([stageFilter, () => selectedTaskId], () => {
+// 切换 tab / 勾选工序导致类别选项变化时，自动复位为「全部类别」
+watch([stageFilter, () => selectedTaskIds.join(',')], () => {
   categoryFilter.value = 'all'
 })
 
-/** 最终行 = 工序 + 阶段 tab + 类别筛选 */
+/** 资源名称搜索关键字 */
+const resourceSearch = ref('')
+
+/** 最终行 = 工序 + 阶段 tab + 类别筛选 + 资源名称搜索 */
 const filteredRows = computed(() => {
-  if (categoryFilter.value === 'all') return stageRows.value
-  return stageRows.value.filter((r) => categoryLabelOf(r) === categoryFilter.value)
+  const kw = resourceSearch.value.trim().toLowerCase()
+  return stageRows.value.filter((r) => {
+    if (categoryFilter.value !== 'all' && categoryLabelOf(r) !== categoryFilter.value) {
+      return false
+    }
+    if (kw && !r.resourceName.toLowerCase().includes(kw)) return false
+    return true
+  })
+})
+
+// ─── 列排序：成本 / 碳排放量 / 使用日期（升序 → 降序 → 取消排序） ───
+type SummarySortKey = 'cost' | 'emission' | 'date'
+const sortKey = ref<SummarySortKey | null>(null)
+const sortDir = ref<'asc' | 'desc'>('asc')
+
+function toggleSort(key: SummarySortKey) {
+  if (sortKey.value !== key) {
+    sortKey.value = key
+    sortDir.value = 'asc'
+  } else if (sortDir.value === 'asc') {
+    sortDir.value = 'desc'
+  } else {
+    sortKey.value = null
+  }
+}
+
+const sortedRows = computed(() => {
+  const key = sortKey.value
+  if (!key) return filteredRows.value
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  const valueOf = (r: TableRow): number | string => {
+    if (key === 'cost') return r.quantity * (r.unitPrice ?? 0)
+    if (key === 'emission') return r.quantity * (r.carbonFactor ?? 0)
+    return r.usageDate
+  }
+  return filteredRows.value
+    .map((row, idx) => ({ row, idx }))
+    .sort((a, b) => {
+      const va = valueOf(a.row)
+      const vb = valueOf(b.row)
+      const cmp =
+        typeof va === 'string' && typeof vb === 'string'
+          ? va.localeCompare(vb)
+          : Number(va) - Number(vb)
+      return dir * cmp || a.idx - b.idx
+    })
+    .map((x) => x.row)
 })
 
 // ─── 勾选与批量删除（仅已保存记录可勾选） ──────────────────────
@@ -605,18 +594,22 @@ watch(
   },
 )
 
-// ─── 分页（客户端，10 条/页，设计稿 pager） ─────────────────
+// ─── 分页（客户端，默认 10 条/页，可切换每页条数） ─────────────
 
-const PAGE_SIZE = 10
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const pageSize = ref<number>(10)
 const page = ref(1)
 const totalRows = computed(() => filteredRows.value.length)
-const pages = computed(() => Math.max(1, Math.ceil(totalRows.value / PAGE_SIZE)))
+const pages = computed(() => Math.max(1, Math.ceil(totalRows.value / pageSize.value)))
 watch([pages, stageFilter], ([p]) => {
   if (page.value > p) page.value = p
 })
+watch([resourceSearch, categoryFilter, sortKey, sortDir, pageSize], () => {
+  page.value = 1
+})
 const pagedRows = computed(() => {
-  const start = (page.value - 1) * PAGE_SIZE
-  return filteredRows.value.slice(start, start + PAGE_SIZE)
+  const start = (page.value - 1) * pageSize.value
+  return sortedRows.value.slice(start, start + pageSize.value)
 })
 const pageNumbers = computed(() => {
   const total = pages.value
@@ -653,31 +646,34 @@ function handleEdit(row: TableRow) {
 async function handleSubmitEdit(data: {
   task_id?: number
   resource_id?: number
+  usage_date?: string
   quantity?: number
 }) {
   const taskId = data.task_id ?? editingRecord.value?.taskId
   const resourceId = data.resource_id ?? editingRecord.value?.resourceId
   const quantity = data.quantity ?? editingRecord.value?.quantity
-  if (taskId == null || resourceId == null || quantity == null) return
+  // 使用日期在弹窗内维护：优先取弹窗填写值，未填则回退页面筛选日期或今天
+  const nextUsageDate = data.usage_date || usageDate.value || todayIsoLocal()
+  if (!taskId || !resourceId || quantity == null) return
 
   saving.value = true
   try {
     if (editingRecord.value) {
       await updateUsage({
         path: { project_id: currentProjectId.value!, id: editingRecord.value.id },
-        body: { taskId, resourceId, quantity },
+        body: { taskId, resourceId, usageDate: nextUsageDate, quantity },
       })
       notifySuccess({ title: '已保存修改' })
     } else {
       await createBatch({
         path: { project_id: currentProjectId.value! },
         body: {
-          name: `手动录入 - ${usageDate.value}`,
+          name: `手动录入 - ${nextUsageDate}`,
           items: [
             {
               task_id: taskId,
               resource_id: resourceId,
-              usage_date: usageDate.value,
+              usage_date: nextUsageDate,
               quantity,
               usage_type: usageType,
             },
@@ -695,13 +691,11 @@ async function handleSubmitEdit(data: {
     notifyError({
       title: '保存失败',
       description:
-        err?.status === 409
-          ? '同一任务在同一天同一类型已存在该资源记录'
-          : err?.status === 422
-            ? '存在无效的工序或资源引用，请检查后再试'
-            : e instanceof Error
-              ? e.message
-              : '请稍后重试',
+        err?.status === 422
+          ? '存在无效的工序或资源引用，请检查后再试'
+          : e instanceof Error
+            ? e.message
+            : '请稍后重试',
     })
   } finally {
     saving.value = false
@@ -735,12 +729,6 @@ async function handleRemoveBatch() {
 
 // ─── 展示辅助 ──────────────────────────────────────────────
 
-function taskDisplay(taskId: number) {
-  const t = taskMap.value.get(taskId)
-  if (!t) return `工序 #${taskId}`
-  return t.code ? `${t.code} - ${t.name}` : t.name
-}
-
 /** 金额：千分位 + 两位小数；未知显示 “—” */
 function fmtMoney(v: number | null | undefined): string {
   return v == null ? '—' : fmtNumber(v, 2)
@@ -764,8 +752,8 @@ function rowEmission(row: TableRow): string {
 
 <template>
   <div class="panel p-0 flex flex-col">
-    <!-- card-head：标题 + 移除批次 -->
-    <div class="card-head">
+    <!-- 卡片标题行（底部无横线） -->
+    <div class="px-4 pt-3 pb-1 flex items-center justify-between gap-3 flex-wrap">
       <div class="card-title">{{ listTitle }}</div>
       <button
         v-if="hasPendingBatch"
@@ -778,7 +766,7 @@ function rowEmission(row: TableRow): string {
     </div>
 
     <!-- 阶段 tab（全部 / 建材生产 / 建材运输 / 施工建造 / 减碳措施） -->
-    <div class="px-4 pt-3 border-b border-base-content/5">
+    <div class="px-4 pt-2">
       <SegmentControl
         v-model="stageFilter"
         :options="[...STAGE_OPTIONS]"
@@ -787,9 +775,9 @@ function rowEmission(row: TableRow): string {
       />
     </div>
 
-    <!-- 工具行（设计稿：模板下载/导入/新增/批量删除 居左、等高；日期居右） -->
+    <!-- 工具行（模板下载/导入/新增/批量删除 居左；资源搜索 + 类别筛选 + 日期筛选 居右） -->
     <div
-      class="filter-row flex flex-wrap items-center gap-2.5 px-4 py-3 border-b border-base-content/5"
+      class="filter-row flex flex-wrap items-center gap-2 px-4 py-2.5"
     >
       <a
         :href="TEMPLATE_URL"
@@ -834,7 +822,7 @@ function rowEmission(row: TableRow): string {
             <span>
               <span class="block text-sm font-medium text-base-content">Excel 模板导入</span>
               <span class="block text-xs text-fg-subtle mt-0.5">
-                按碳排放施工监测材料模板填写后上传，前端直接解析保存
+                按活动数据导入模板填写后上传，前端直接解析保存
               </span>
             </span>
           </button>
@@ -875,34 +863,41 @@ function rowEmission(row: TableRow): string {
         <span class="material-symbols-outlined icon-sm">delete</span>
         批量删除
       </button>
-      <span class="w-px h-6 bg-base-content/10 mx-1" aria-hidden="true" />
-      <!-- 类别下拉框：选项 = 当前 tab 页下实际存在的类别 -->
+      <label class="input ml-auto flex items-center gap-1.5 w-44">
+        <span class="material-symbols-outlined icon-xs opacity-50" aria-hidden="true">search</span>
+        <input
+          v-model="resourceSearch"
+          type="text"
+          class="grow min-w-0"
+          placeholder="搜索资源名称"
+          aria-label="搜索资源名称"
+        />
+        <button
+          v-if="resourceSearch"
+          type="button"
+          class="material-symbols-outlined icon-xs cursor-pointer hover:text-error shrink-0"
+          aria-label="清除资源搜索"
+          @click="resourceSearch = ''"
+        >
+          close
+        </button>
+      </label>
       <label class="flex items-center gap-2">
         <span class="text-xs text-fg-muted shrink-0">类别</span>
-        <select v-model="categoryFilter" class="select select-sm w-36" aria-label="类别筛选">
+        <select v-model="categoryFilter" class="select w-32" aria-label="类别筛选">
           <option value="all">全部类别</option>
           <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
         </select>
       </label>
-      <label class="input flex items-center gap-2 w-40 ml-auto">
-        <span class="text-xs text-fg-muted shrink-0">日期</span>
-        <input
-          type="date"
-          :value="usageDate"
-          class="w-full bg-transparent outline-none"
-          @change="
-            (e) => (usageDate = (e.target as HTMLInputElement).value)
-          "
-        />
-      </label>
+      <DatePicker v-model="usageDate" class="w-44 shrink-0" aria-label="按使用日期筛选" />
     </div>
 
-    <!-- 数据表格（设计稿列结构；区域随卡片拉伸，占满剩余高度） -->
-    <div class="overflow-auto flex-1 min-h-0">
-      <table class="table">
+    <!-- 数据表格（左右留 16px 间距，与工具行按钮/日期筛选对齐；区域随卡片伸缩） -->
+    <div class="overflow-auto flex-1 min-h-0 px-4">
+      <table class="table summary-table">
         <thead>
           <tr>
-            <th class="w-10">
+            <th class="w-9 text-center">
               <input
                 type="checkbox"
                 class="checkbox checkbox-sm"
@@ -912,23 +907,59 @@ function rowEmission(row: TableRow): string {
                 @change="toggleAll"
               />
             </th>
-            <th>阶段</th>
-            <th>工序</th>
-            <th>资源名称</th>
-            <th>类别</th>
-            <th class="table-num">用量</th>
-            <th>单位</th>
-            <th class="table-num">单价（元）</th>
-            <th class="table-num">成本（元）</th>
-            <th class="table-num">碳排放因子</th>
-            <th class="table-num">碳排放量(tCO₂)</th>
-            <th>使用日期</th>
-            <th class="w-[120px]">操作</th>
+            <th class="w-[68px] text-center">阶段</th>
+            <th class="text-center">类别</th>
+            <th class="w-[110px] text-center">工序编码</th>
+            <th class="w-[160px] text-left">资源名称</th>
+            <th class="text-center">用量</th>
+            <th class="text-center">单位</th>
+            <th class="text-center">单价（元）</th>
+            <th class="text-center">碳排放因子</th>
+            <th class="text-center">
+              <button
+                type="button"
+                class="sort-th"
+                :class="{ active: sortKey === 'cost' }"
+                :title="sortKey === 'cost' ? (sortDir === 'asc' ? '当前成本升序，点击切换为降序' : '当前成本降序，点击取消排序') : '按成本升序排序'"
+                @click="toggleSort('cost')"
+              >
+                成本（元）
+                <span v-if="sortKey === 'cost'" class="sort-tag">{{ sortDir === 'asc' ? '升序' : '降序' }}</span>
+                <span v-else class="material-symbols-outlined icon-xs opacity-40">swap_vert</span>
+              </button>
+            </th>
+            <th class="text-center">
+              <button
+                type="button"
+                class="sort-th"
+                :class="{ active: sortKey === 'emission' }"
+                :title="sortKey === 'emission' ? (sortDir === 'asc' ? '当前碳排放升序，点击切换为降序' : '当前碳排放降序，点击取消排序') : '按碳排放量升序排序'"
+                @click="toggleSort('emission')"
+              >
+                碳排放量(tCO₂)
+                <span v-if="sortKey === 'emission'" class="sort-tag">{{ sortDir === 'asc' ? '升序' : '降序' }}</span>
+                <span v-else class="material-symbols-outlined icon-xs opacity-40">swap_vert</span>
+              </button>
+            </th>
+            <th class="text-center">
+              <button
+                type="button"
+                class="sort-th"
+                :class="{ active: sortKey === 'date' }"
+                :title="sortKey === 'date' ? (sortDir === 'asc' ? '当前日期升序，点击切换为降序' : '当前日期降序，点击取消排序') : '按使用日期升序排序'"
+                @click="toggleSort('date')"
+              >
+                使用日期
+                <span v-if="sortKey === 'date'" class="sort-tag">{{ sortDir === 'asc' ? '升序' : '降序' }}</span>
+                <span v-else class="material-symbols-outlined icon-xs opacity-40">swap_vert</span>
+              </button>
+            </th>
+            <th class="w-[100px] text-center">操作</th>
           </tr>
         </thead>
         <tbody v-if="pagedRows.length > 0">
           <tr v-for="row in pagedRows" :key="row.key">
-            <td>
+            <td class="text-center">
               <input
                 v-if="row.rowKey"
                 type="checkbox"
@@ -938,25 +969,32 @@ function rowEmission(row: TableRow): string {
                 @change="toggleRow(row.rowKey!)"
               />
             </td>
-            <td>
+            <td class="text-center">
               <span
-                class="text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap"
+                class="text-[11px] font-medium px-1.5 py-0.5 rounded-full whitespace-nowrap"
                 :class="USAGE_STAGE_BADGE_CLS[row.stage]"
               >
                 {{ USAGE_STAGE_LABEL[row.stage] }}
               </span>
             </td>
-            <td class="whitespace-nowrap">{{ taskDisplay(row.taskId) }}</td>
-            <td class="font-medium whitespace-nowrap">{{ row.resourceName }}</td>
-            <td class="text-fg-muted whitespace-nowrap">{{ categoryLabelOf(row) }}</td>
-            <td class="table-num">{{ fmtNumber(row.quantity, 2) }}</td>
-            <td>{{ row.unit ?? '—' }}</td>
-            <td class="table-num">{{ fmtMoney(row.unitPrice) }}</td>
-            <td class="table-num">{{ rowCost(row) }}</td>
-            <td class="table-num">{{ fmtFactor(row.carbonFactor) }}</td>
-            <td class="table-num">{{ rowEmission(row) }}</td>
-            <td class="text-fg-muted whitespace-nowrap">{{ row.usageDate }}</td>
-            <td>
+            <td class="text-center text-fg-muted whitespace-nowrap">{{ categoryLabelOf(row) }}</td>
+            <td
+              class="text-center font-num whitespace-nowrap max-w-[110px]"
+              :title="row.taskName ? `${row.taskCode ?? ''} ${row.taskName}`.trim() : row.taskCode"
+            >
+              <div class="truncate">{{ row.taskCode || '—' }}</div>
+            </td>
+            <td class="text-left font-medium max-w-[160px]">
+              <div class="truncate" :title="row.resourceName">{{ row.resourceName }}</div>
+            </td>
+            <td class="text-center font-num">{{ fmtNumber(row.quantity, 2) }}</td>
+            <td class="text-center">{{ row.unit ?? '—' }}</td>
+            <td class="text-center font-num">{{ fmtMoney(row.unitPrice) }}</td>
+            <td class="text-center font-num">{{ fmtFactor(row.carbonFactor) }}</td>
+            <td class="text-center font-num">{{ rowCost(row) }}</td>
+            <td class="text-center font-num">{{ rowEmission(row) }}</td>
+            <td class="text-center text-fg-muted whitespace-nowrap">{{ row.usageDate || '—' }}</td>
+            <td class="text-center whitespace-nowrap">
               <template v-if="row.source === 'saved'">
                 <button type="button" class="action-text" @click="handleEdit(row)">编辑</button>
                 <button type="button" class="action-text action-delete" @click="handleRemoveRow(row)">
@@ -970,19 +1008,32 @@ function rowEmission(row: TableRow): string {
       </table>
       <div v-if="pagedRows.length === 0" class="py-10 text-center text-sm text-fg-subtle">
         {{
-          stageFilter === 'all' && selectedTaskId == null
+          stageFilter === 'all' && selectedTaskIds.length === 0
             ? '暂无数据，点击新增或导入进行数据补充'
             : '暂无匹配数据'
         }}
       </div>
     </div>
 
-    <!-- 分页（设计稿 pager） -->
+    <!-- 分页（每页条数可选；底部无横线，计数文字不换行） -->
     <div
       v-if="totalRows > 0"
-      class="flex items-center justify-between px-4 py-3 text-[13px] text-fg-muted border-t border-base-content/5"
+      class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[13px] text-fg-muted shrink-0"
     >
-      <span>共 {{ totalRows }} 条<span v-if="pages > 1"> · 第 {{ page }}/{{ pages }} 页</span></span>
+      <div class="flex items-center gap-3">
+        <span class="whitespace-nowrap">共 {{ totalRows }} 条<span v-if="pages > 1"> · 第 {{ page }}/{{ pages }} 页</span></span>
+        <label class="flex items-center gap-1.5">
+          <span class="whitespace-nowrap">每页</span>
+          <select
+            v-model.number="pageSize"
+            class="select select-sm w-18"
+            aria-label="每页条数"
+          >
+            <option v-for="opt in PAGE_SIZE_OPTIONS" :key="opt" :value="opt">{{ opt }}</option>
+          </select>
+          <span>条</span>
+        </label>
+      </div>
       <div v-if="pages > 1" class="flex items-center gap-1">
         <button
           type="button"
@@ -1027,6 +1078,7 @@ function rowEmission(row: TableRow): string {
           ? {
               task_id: editingRecord.taskId,
               resource_id: editingRecord.resourceId,
+              usage_date: editingRecord.usageDate?.slice(0, 10),
               quantity: editingRecord.quantity,
             }
           : null
@@ -1039,8 +1091,51 @@ function rowEmission(row: TableRow): string {
 </template>
 
 <style scoped>
-/* 工具行等高：日期输入与按钮/分段筛选同高（36px） */
-.filter-row .input {
+/* 工具行等高：资源搜索 / 类别 / 日期输入与按钮同高（36px） */
+.filter-row .input,
+.filter-row .select {
   height: 2.25rem;
+}
+
+/* 紧凑表格：收窄单元格内边距与字号，默认比例下 13 列完整展示而不出现横向滚动条 */
+.summary-table {
+  font-size: 0.75rem;
+}
+.summary-table :deep(th),
+.summary-table :deep(td) {
+  padding: 0.25rem 0.375rem;
+}
+.summary-table :deep(th) {
+  white-space: nowrap;
+}
+.summary-table :deep(thead th) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-primary);
+}
+
+/* 可排序表头（文字升降序标识，不使用上下箭头） */
+.sort-th {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-weight: 600;
+  cursor: pointer;
+  color: inherit;
+  transition: color 0.15s;
+}
+.sort-th:hover,
+.sort-th.active {
+  color: var(--color-primary);
+}
+.sort-tag {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in oklch, var(--color-primary) 12%, transparent);
 }
 </style>

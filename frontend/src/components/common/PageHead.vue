@@ -1,30 +1,20 @@
 <script setup lang="ts">
 /**
- * PageHead - 页头（设计稿 · Element 风格）
+ * PageHead - 页面操作条
  *
- * 布局：左侧大标题（20px/700）+ 灰色副标题，右侧 toolbar 插槽放操作按钮组。
- * 全站页面统一使用，替代各页内联手写页头。
- *
- * 用法：
- *   <PageHead title="项目信息" subtitle="项目基本参数与建设概况">
- *     <button class="btn btn-primary">保存</button>
- *   </PageHead>
+ * 全站已统一移除页内大标题与灰色副标题说明（当前位置由顶栏面包屑标识）。
+ * 本组件仅在传入默认插槽（操作按钮组）时渲染右对齐工具条；无插槽时不占高度。
+ * title / subtitle 保留为可选兼容参数，不再渲染。
  */
 defineProps<{
-  /** 页面标题 */
-  title: string
-  /** 副标题（可选，灰色说明文字） */
+  title?: string
   subtitle?: string
 }>()
 </script>
 
 <template>
-  <div class="page-head">
-    <div class="min-w-0">
-      <h1 class="page-title">{{ title }}</h1>
-      <p v-if="subtitle" class="page-subtitle">{{ subtitle }}</p>
-    </div>
-    <div v-if="$slots.default" class="toolbar">
+  <div v-if="$slots.default" class="page-head justify-end">
+    <div class="toolbar">
       <slot />
     </div>
   </div>

@@ -48,6 +48,7 @@ def set_target_metadata():
         daily_report,  # noqa: F401
         optimize,  # noqa: F401
         plan,  # noqa: F401
+        plan_task,  # noqa: F401
         progress,  # noqa: F401
         project,  # noqa: F401
         resource,  # noqa: F401

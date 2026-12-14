@@ -238,14 +238,14 @@ async def test_list_resource_usages_invalid_range(task_resources, client: AsyncC
         pytest.param(U_ID_BASE, {"quantity": 99.5}, 200, id="update_quantity"),
         pytest.param(
             U_ID_BASE,
-            # 与 fixture id=10203 (task=10002, resource=10101, date=2026-06-01) 冲突
+            # 与 fixture id=10203 (task=10002, resource=10101, date=2026-06-01) 重复 → 允许保存
             {
                 "task_id": T_ID_BASE + 2,
                 "resource_id": R_ID_BASE + 1,
                 "usage_date": "2026-06-01",
             },
-            409,
-            id="conflict_with_other",
+            200,
+            id="duplicate_with_other_allowed",
         ),
         pytest.param(
             U_ID_BASE,
@@ -409,7 +409,7 @@ async def test_batch_create_missing_name(task_resources, client: AsyncClient):
 
 
 async def test_batch_create_negative_quantity(task_resources, client: AsyncClient):
-    """quantity <= 0 → 422"""
+    """批量导入不校验数量正负 → 201"""
     payload = {
         "name": "负数批次",
         "items": [
@@ -422,11 +422,11 @@ async def test_batch_create_negative_quantity(task_resources, client: AsyncClien
         ],
     }
     resp = await client.post(_batch_url(), json=payload)
-    assert resp.status_code == 422
+    assert resp.status_code == 201
 
 
 async def test_batch_create_zero_quantity(task_resources, client: AsyncClient):
-    """quantity = 0 → 422"""
+    """批量导入不校验零值 → 201"""
     payload = {
         "name": "零值批次",
         "items": [
@@ -439,16 +439,19 @@ async def test_batch_create_zero_quantity(task_resources, client: AsyncClient):
         ],
     }
     resp = await client.post(_batch_url(), json=payload)
-    assert resp.status_code == 422
+    assert resp.status_code == 201
 
 
-async def test_batch_create_fk_task_missing(task_resources, client: AsyncClient):
-    """task_id 不存在 → 422"""
+async def test_batch_create_unmatched_task_auto_created(
+    task_resources, client: AsyncClient
+):
+    """task_id 不存在时按 task_name 自动创建工序 → 201"""
     payload = {
-        "name": "FK测试",
+        "name": "未匹配工序",
         "items": [
             {
                 "task_id": 999999,
+                "task_name": "钢筋绑扎",
                 "resource_id": R_ID_BASE + 1,
                 "usage_date": "2026-06-10",
                 "quantity": 5.0,
@@ -456,33 +459,62 @@ async def test_batch_create_fk_task_missing(task_resources, client: AsyncClient)
         ],
     }
     resp = await client.post(_batch_url(), json=payload)
-    assert resp.status_code == 422
+    assert resp.status_code == 201
+    task_id = resp.json()["items"][0]["taskId"]
+    assert task_id not in (T_ID_BASE + 1, T_ID_BASE + 2)
+
+    # 再次导入同名工序 → 复用已创建的工序
+    again = await client.post(
+        _batch_url(),
+        json={
+            "name": "复用工序",
+            "items": [
+                {
+                    "task_name": "钢筋绑扎",
+                    "resource_id": R_ID_BASE + 1,
+                    "usage_date": "2026-06-11",
+                    "quantity": 2.0,
+                }
+            ],
+        },
+    )
+    assert again.status_code == 201
+    assert again.json()["items"][0]["taskId"] == task_id
 
 
-async def test_batch_create_fk_resource_missing(task_resources, client: AsyncClient):
-    """resource_id 不存在 → 422"""
+async def test_batch_create_unmatched_resource_auto_created(
+    task_resources, client: AsyncClient
+):
+    """resource_id 不存在时按 resource_name 自动创建资源 → 201"""
     payload = {
-        "name": "FK测试",
+        "name": "未匹配资源",
         "items": [
             {
                 "task_id": T_ID_BASE + 1,
                 "resource_id": 999999,
+                "resource_name": "新型保温材料",
+                "resource_unit": "m³",
                 "usage_date": "2026-06-10",
                 "quantity": 5.0,
             }
         ],
     }
     resp = await client.post(_batch_url(), json=payload)
-    assert resp.status_code == 422
+    assert resp.status_code == 201
+    assert resp.json()["items"][0]["resourceId"] not in {
+        R_ID_BASE + 1,
+        R_ID_BASE + 2,
+        R_ID_BASE + 3,
+    }
 
 
 async def test_batch_create_duplicate_key(task_resources, client: AsyncClient):
-    """与已有记录冲突 → 409"""
+    """与已有记录同日重复 → 不做校验，正常创建 201"""
     payload = {
-        "name": "冲突批次",
+        "name": "重复批次",
         "items": [
             {
-                # 与 fixture id=10200 (task=10001, resource=10101, date=2026-06-01) 冲突
+                # 与 fixture id=10200 (task=10001, resource=10101, date=2026-06-01) 重复
                 "task_id": T_ID_BASE + 1,
                 "resource_id": R_ID_BASE + 1,
                 "usage_date": "2026-06-01",
@@ -491,7 +523,7 @@ async def test_batch_create_duplicate_key(task_resources, client: AsyncClient):
         ],
     }
     resp = await client.post(_batch_url(), json=payload)
-    assert resp.status_code == 409
+    assert resp.status_code == 201
 
 
 # ---------------------------------------------------------------------------

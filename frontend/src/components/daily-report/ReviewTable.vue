@@ -107,7 +107,7 @@ function ignoreResource(item: ResourceMappingCreateItem) {
 
 <template>
   <div class="h-full overflow-hidden">
-    <div class="h-full overflow-x-auto">
+    <div class="h-full overflow-x-auto px-4">
       <table class="table h-full table-pin-rows">
         <thead>
           <tr>

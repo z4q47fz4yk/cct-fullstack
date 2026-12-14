@@ -12,6 +12,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import DatePicker from '@/components/common/DatePicker.vue'
 import ChartEmptyState from '@/components/common/ChartEmptyState.vue'
 import PageHead from '@/components/common/PageHead.vue'
 import SegmentControl, { type SegmentOption } from '@/components/common/SegmentControl.vue'
@@ -44,7 +45,6 @@ definePage({
     icon: 'timeline',
     showInNav: true,
     parentName: '/project/[projectId]/insights',
-    group: '施工阶段',
     navOrder: 1,
   },
 })
@@ -505,7 +505,11 @@ async function handleSyncWeather() {
         <div class="grid grid-cols-4 gap-3">
           <label class="fieldset">
             <span class="fieldset-legend">日期</span>
-            <input v-model="weatherForm.date" type="date" class="input input-bordered" />
+            <DatePicker
+              :model-value="weatherForm.date ?? ''"
+              aria-label="天气日期"
+              @update:model-value="(v) => (weatherForm.date = v)"
+            />
           </label>
           <label class="fieldset">
             <span class="fieldset-legend">降水 mm</span>

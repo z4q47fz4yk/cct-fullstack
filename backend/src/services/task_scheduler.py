@@ -15,8 +15,15 @@ from src.utils.query import project_filter
 class TaskSchedulerService:
     """任务调度计算服务"""
 
-    def __init__(self, dependency_service: TaskDependencyService):
+    def __init__(
+        self,
+        dependency_service: TaskDependencyService,
+        task_model: type[Task] = Task,
+        dependency_model: type[TaskDependency] = TaskDependency,
+    ):
         self._dependency_service = dependency_service
+        self._task_model = task_model
+        self._dependency_model = dependency_model
 
     async def get_critical_task_ids(
         self, session: AsyncSession, project_id: int
@@ -32,10 +39,14 @@ class TaskSchedulerService:
         Returns:
             set[int]: 关键任务ID集合
         """
-        stmt_tasks = project_filter(select(Task), Task, project_id)
+        stmt_tasks = project_filter(
+            select(self._task_model), self._task_model, project_id
+        )
         tasks = (await session.exec(stmt_tasks)).all()
 
-        stmt_deps = project_filter(select(TaskDependency), TaskDependency, project_id)
+        stmt_deps = project_filter(
+            select(self._dependency_model), self._dependency_model, project_id
+        )
         deps = (await session.exec(stmt_deps)).all()
 
         result = calculate_critical_path(tasks, deps)

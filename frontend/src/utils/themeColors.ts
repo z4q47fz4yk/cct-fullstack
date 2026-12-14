@@ -142,8 +142,24 @@ export function hexToRgb(color: string | undefined): string {
   return color
 }
 
+let colorCanvas: CanvasRenderingContext2D | null = null
+
+/** 将 oklch / oklab / hsl / 命名色等任意 CSS 颜色经 Canvas 归一化为 hex 或 rgba，供 ECharts 解析 */
+function normalizeCssColor(color: string): string {
+  if (typeof document === 'undefined') return color
+  try {
+    colorCanvas ??= document.createElement('canvas').getContext('2d')
+    if (!colorCanvas) return color
+    colorCanvas.fillStyle = '#000000'
+    colorCanvas.fillStyle = color
+    return colorCanvas.fillStyle
+  } catch {
+    return color
+  }
+}
+
 /**
- * 给颜色叠加 alpha。已带 rgba 的颜色直接拼接 alpha；hex 颜色转为 rgba。
+ * 给颜色叠加 alpha。已带 rgba 的颜色直接拼接 alpha；hex / oklch 等颜色统一转为 rgba。
  */
 export function withOpacity(color: string | undefined, alpha: number): string {
   if (!color) return `rgba(255, 255, 255, ${alpha})`
@@ -158,6 +174,14 @@ export function withOpacity(color: string | undefined, alpha: number): string {
   if (trimmed.startsWith('#')) {
     return `rgba(${hexToRgb(trimmed)}, ${alpha})`
   }
+  // oklch / oklab / hsl 等：经 Canvas 归一化后拼接 alpha
+  const normalized = normalizeCssColor(trimmed)
+  if (normalized.startsWith('#')) {
+    return `rgba(${hexToRgb(normalized)}, ${alpha})`
+  }
+  if (normalized.startsWith('rgb')) {
+    return withOpacity(normalized, alpha)
+  }
   return trimmed
 }
 
@@ -167,7 +191,7 @@ export function withOpacity(color: string | undefined, alpha: number): string {
  * 注意：材料类别不用绿（绿保留给"低碳"语义）。
  */
 export function getCategoryColor(
-  category: 'labor' | 'machinery' | 'material' | 'transport' | 'others',
+  category: 'labor' | 'machinery' | 'material' | 'transport' | 'others' | 'temporary_facility' | 'carbon_price',
 ): string {
   const tc = getThemeColors()
   switch (category) {
@@ -179,6 +203,10 @@ export function getCategoryColor(
       return tc.cyan
     case 'transport':
       return tc.purple
+    case 'temporary_facility':
+      return tc.teal
+    case 'carbon_price':
+      return tc.rose
     default:
       return tc.label
   }

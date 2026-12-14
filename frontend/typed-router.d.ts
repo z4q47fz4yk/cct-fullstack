@@ -79,6 +79,8 @@ declare module 'vue-router/auto-routes' {
       | '/project/[projectId]/resource-usage/entry-plan'
       | '/project/[projectId]/resource-usage/history'
       | '/project/[projectId]/schedule'
+      | '/project/[projectId]/schedule/entry-actual'
+      | '/project/[projectId]/schedule/entry-plan'
       | '/project/[projectId]/settings'
       | '/project/[projectId]/settings/'
       | '/project/[projectId]/settings/charts'
@@ -255,6 +257,21 @@ declare module 'vue-router/auto-routes' {
       '/project/:projectId/schedule',
       { projectId: ParamValue<true> },
       { projectId: ParamValue<false> },
+      | '/project/[projectId]/schedule/entry-actual'
+      | '/project/[projectId]/schedule/entry-plan'
+    >,
+    '/project/[projectId]/schedule/entry-actual': RouteRecordInfo<
+      '/project/[projectId]/schedule/entry-actual',
+      '/project/:projectId/schedule/entry-actual',
+      { projectId: ParamValue<true> },
+      { projectId: ParamValue<false> },
+      | never
+    >,
+    '/project/[projectId]/schedule/entry-plan': RouteRecordInfo<
+      '/project/[projectId]/schedule/entry-plan',
+      '/project/:projectId/schedule/entry-plan',
+      { projectId: ParamValue<true> },
+      { projectId: ParamValue<false> },
       | never
     >,
     '/project/[projectId]/settings': RouteRecordInfo<
@@ -387,6 +404,8 @@ declare module 'vue-router/auto-routes' {
         | '/project/[projectId]/resource-usage/entry-plan'
         | '/project/[projectId]/resource-usage/history'
         | '/project/[projectId]/schedule'
+        | '/project/[projectId]/schedule/entry-actual'
+        | '/project/[projectId]/schedule/entry-plan'
         | '/project/[projectId]/settings'
         | '/project/[projectId]/settings/'
         | '/project/[projectId]/settings/charts'
@@ -589,6 +608,24 @@ declare module 'vue-router/auto-routes' {
     'src/pages/project/[projectId]/schedule.vue': {
       routes:
         | '/project/[projectId]/schedule'
+        | '/project/[projectId]/schedule/entry-actual'
+        | '/project/[projectId]/schedule/entry-plan'
+      views:
+        | 'default'
+      pathParamNames:
+        | never
+    }
+    'src/pages/project/[projectId]/schedule/entry-actual.vue': {
+      routes:
+        | '/project/[projectId]/schedule/entry-actual'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/project/[projectId]/schedule/entry-plan.vue': {
+      routes:
+        | '/project/[projectId]/schedule/entry-plan'
       views:
         | never
       pathParamNames:
