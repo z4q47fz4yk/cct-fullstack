@@ -1,6 +1,6 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { loadEnv } from 'vite'
+import { loadEnv, type PreviewOptions } from 'vite'
 import { defineConfig } from 'vite-plus'
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
@@ -103,11 +103,19 @@ export default defineConfig(({ mode }) => {
     },
     // 读取仓库根 .env（含 VITE_API_BASE），使其进入 import.meta.env 供客户端使用
     envDir: '..',
+    // frp 映射域名透传进来的 Host 头需在白名单里，否则 vite 返回 Blocked request
+    //（dev / preview 两个 server 都要放行）
+    preview: {
+      host: '0.0.0.0',
+      allowedHosts: ['seuicc.com', '.seuicc.com'] satisfies PreviewOptions['allowedHosts'],
+    },
     server: {
       // 端口由 worktree 的根 .env 决定；strictPort 冲突即报错，避免配对静默漂移
       port: frontendPort,
       strictPort: true,
-      host: devHost,
+      // 始终监听 0.0.0.0：frp 等内网穿透映射到本机任意网卡都能命中（frp 场景必须）
+      host: '0.0.0.0',
+      allowedHosts: ['seuicc.com', '.seuicc.com'],
       proxy: {
         // 同源 /api：浏览器只访问前端端口，不需要 CORS；反代到本 worktree 后端（BACKEND_PORT）。
         // 后端路由本身不带 /api 前缀（OpenAPI 契约不变），此处剥离后转发——
