@@ -87,6 +87,14 @@ function normalizedWindowDays(): number[] {
   return [...new Set(windowDayRows.value.filter(isValidWindowDay))].sort((a, b) => a - b)
 }
 
+// 可空数字输入：空字符串归一为 null（HTML number input 没有原生的 null 表达）
+function parseNullableNumber(raw: string): number | null {
+  const trimmed = raw.trim()
+  if (trimmed === '') return null
+  const n = Number(trimmed)
+  return Number.isNaN(n) ? null : n
+}
+
 // 选择 schema
 const validationSchema = computed(() => (mode === 'create' ? vTaskCreate : vTaskUpdate))
 
@@ -99,6 +107,9 @@ const { handleSubmit, resetForm, errors, setValues, meta, defineField } = useFor
     code: '',
     description: '',
     category: '',
+    quantity: null as number | null,
+    quantityUnit: '',
+    areaFactor: null as number | null,
     completed: 0,
     blockIds: [] as number[],
     buildingId: null as number | null,
@@ -110,6 +121,9 @@ const [duration, durationAttrs] = defineField('duration')
 const [code, codeAttrs] = defineField('code')
 const [description, descriptionAttrs] = defineField('description')
 const [category, categoryAttrs] = defineField('category')
+const [quantity, quantityAttrs] = defineField('quantity')
+const [quantityUnit, quantityUnitAttrs] = defineField('quantityUnit')
+const [areaFactor, areaFactorAttrs] = defineField('areaFactor')
 const [completed, completedAttrs] = defineField('completed')
 const [blockIds] = defineField('blockIds')
 const [buildingId, buildingIdAttrs] = defineField('buildingId')
@@ -147,6 +161,15 @@ const onSubmit = handleSubmit((values) => {
     if ((values.category ?? '') !== (initialData.category ?? '')) {
       updateData.category = values.category ?? ''
     }
+    if ((values.quantity ?? null) !== (initialData.quantity ?? null)) {
+      updateData.quantity = values.quantity ?? null
+    }
+    if ((values.quantityUnit ?? '') !== (initialData.quantityUnit ?? '')) {
+      updateData.quantityUnit = values.quantityUnit ?? ''
+    }
+    if ((values.areaFactor ?? null) !== (initialData.areaFactor ?? null)) {
+      updateData.areaFactor = values.areaFactor ?? null
+    }
     if ((values.buildingId ?? null) !== (initialData.buildingId ?? null)) {
       updateData.buildingId = values.buildingId ?? null
     }
@@ -171,6 +194,9 @@ const onSubmit = handleSubmit((values) => {
       {
         ...values,
         category: values.category ?? '',
+        quantity: values.quantity ?? null,
+        quantityUnit: values.quantityUnit ?? '',
+        areaFactor: values.areaFactor ?? null,
         buildingId: values.buildingId ?? null,
         blockIds: normalizedBlockIds,
         windowDays: windowEnabled.value ? normalizedWindowDays() : null,
@@ -254,20 +280,81 @@ function handleCancel() {
         </select>
       </fieldset>
 
-      <!-- 类别 -->
+      <!-- 工序类别：Task.category 即工序概念，同类别的多栋楼共享工程量强度估计 -->
       <fieldset class="fieldset">
-        <legend class="fieldset-legend">类别</legend>
+        <legend class="fieldset-legend">工序类别</legend>
         <input
           v-model="category"
           v-bind="categoryAttrs"
           :disabled="isSubmitting"
           class="input w-full"
           :class="{ 'input-error': errors.category }"
-          placeholder="如：土建、安装、装饰"
+          placeholder="如：基础、主体、二次结构、装修"
           type="text"
           maxlength="50"
         />
+        <span class="text-xs text-fg-subtle">同工序类别且填写工程量的楼栋共享强度估计</span>
         <span v-if="errors.category" class="text-xs text-error mt-1">{{ errors.category }}</span>
+      </fieldset>
+
+      <!-- 分阶段工程量 Q（m³/m²/延米）；留空时按关联楼栋建筑面积×含量系数折算 -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">分阶段工程量</legend>
+        <label class="input w-full">
+          <input
+            :value="quantity ?? ''"
+            v-bind="quantityAttrs"
+            :disabled="isSubmitting"
+            class="w-full"
+            :class="{ 'input-error': errors.quantity }"
+            min="0"
+            placeholder="留空按楼栋面积折算"
+            step="0.01"
+            type="number"
+            @input="(e) => (quantity = parseNullableNumber((e.target as HTMLInputElement).value))"
+          />
+          <span class="shrink-0 text-xs text-neutral-content">{{ quantityUnit || '单位' }}</span>
+        </label>
+        <span v-if="errors.quantity" class="text-xs text-error mt-1">{{ errors.quantity }}</span>
+      </fieldset>
+
+      <!-- 工程量单位 -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">工程量单位</legend>
+        <input
+          v-model="quantityUnit"
+          v-bind="quantityUnitAttrs"
+          :disabled="isSubmitting"
+          class="input w-full"
+          :class="{ 'input-error': errors.quantityUnit }"
+          placeholder="如：m³、m²、延米"
+          type="text"
+          maxlength="20"
+        />
+        <span v-if="errors.quantityUnit" class="text-xs text-error mt-1">
+          {{ errors.quantityUnit }}
+        </span>
+      </fieldset>
+
+      <!-- 每平米含量系数 α：工程量 = 建筑面积 × 系数 -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">每平米含量系数</legend>
+        <input
+          :value="areaFactor ?? ''"
+          v-bind="areaFactorAttrs"
+          :disabled="isSubmitting"
+          class="input w-full"
+          :class="{ 'input-error': errors.areaFactor }"
+          min="0"
+          placeholder="1（留空按 1 计）"
+          step="0.01"
+          type="number"
+          @input="(e) => (areaFactor = parseNullableNumber((e.target as HTMLInputElement).value))"
+        />
+        <span class="text-xs text-fg-subtle">未填工程量时：工程量 = 楼栋建筑面积 × 系数</span>
+        <span v-if="errors.areaFactor" class="text-xs text-error mt-1">
+          {{ errors.areaFactor }}
+        </span>
       </fieldset>
 
       <!-- 工期 -->

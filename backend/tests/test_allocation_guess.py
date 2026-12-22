@@ -367,3 +367,278 @@ async def test_guess_batch_not_found_or_bad_state(
         f"/projects/{project.id}/allocation-guess/batches/{uuid.uuid4()}/guess"
     )
     assert resp.status_code == 404
+
+
+async def test_quantity_signal_recovers_unit_strength(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    project: Project,
+    resource: Resource,
+):
+    """分阶段工程量信号：强度按“资源量/工程量单位”估计（Q/100 换算）。"""
+    from src.models.resource_usage import TaskResourceUsage
+
+    pid = project.id
+    assert pid is not None
+    task = Task(
+        project_id=pid,
+        code="Q-A",
+        name="主体结构",
+        duration=10.0,
+        category="主体",
+        quantity=1000.0,
+        quantity_unit="m²",
+    )
+    db_session.add(task)
+    await db_session.commit()
+    await db_session.refresh(task)
+    tid = task.id
+    assert tid is not None
+
+    # 3 个区间（每 5 天一报），每次推进 10 个百分点。
+    # Q=1000 → 10 个百分点 = 100 工程量单位；e=2 → 每区间用量 200。
+    for i in range(4):
+        day = dt.date(2026, 1, 1) + dt.timedelta(days=i * 5)
+        _add_progress(db_session, pid, tid, [(day, 10.0 * i)])
+        if i > 0:
+            db_session.add(
+                TaskResourceUsage(
+                    project_id=pid,
+                    task_id=tid,
+                    resource_id=resource.id,  # type: ignore[arg-type]
+                    usage_date=day,
+                    quantity=200.0,
+                    usage_type="ACTUAL",
+                )
+            )
+    await db_session.commit()
+
+    resp = await client.post(f"/projects/{pid}/allocation-guess/profile/rebuild")
+    assert resp.status_code == 201, resp.text
+    profile = resp.json()["profile"]
+    diag = profile["diagnostics"]
+    assert diag["signalUnit"] == "QUANTITY"
+    assert diag["quantityTaskCount"] == 1
+    assert diag["percentTaskCount"] == 0
+    assert profile["strategy"] == "REGRESSION", diag
+    entry = next(e for e in profile["entries"] if e["taskId"] == tid)
+    assert 1.5 <= entry["strength"] <= 2.5, entry
+
+
+async def test_category_sharing_and_allocation_by_quantity(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    project: Project,
+    resource: Resource,
+):
+    """多楼栋同阶段：同步楼栋共享阶段强度，分配按工程量比例分摊。"""
+    from src.models.building import Building
+    from src.models.resource_usage import TaskResourceUsage
+
+    pid = project.id
+    assert pid is not None
+    b1 = Building(project_id=pid, name="1#楼", building_area=20000.0)
+    b2 = Building(project_id=pid, name="2#楼", building_area=8000.0)
+    db_session.add_all([b1, b2])
+    await db_session.commit()
+    await db_session.refresh(b1)
+    await db_session.refresh(b2)
+
+    t1 = Task(
+        project_id=pid,
+        code="MB-1",
+        name="主体结构",
+        duration=10.0,
+        category="主体",
+        quantity=20000.0,
+        quantity_unit="m²",
+        building_id=b1.id,
+    )
+    t2 = Task(
+        project_id=pid,
+        code="MB-2",
+        name="主体结构",
+        duration=10.0,
+        category="主体",
+        quantity=8000.0,
+        quantity_unit="m²",
+        building_id=b2.id,
+    )
+    db_session.add_all([t1, t2])
+    await db_session.commit()
+    await db_session.refresh(t1)
+    await db_session.refresh(t2)
+    tid1, tid2 = t1.id, t2.id
+    assert tid1 is not None and tid2 is not None
+
+    # 两栋楼完全同步推进：每次各推进 10 个百分点。
+    # 每区间工程量增量 = (20000+8000)×10/100 = 2800；e=0.5 → 用量 1400。
+    for i in range(4):
+        day = dt.date(2026, 1, 1) + dt.timedelta(days=i * 5)
+        _add_progress(db_session, pid, tid1, [(day, 10.0 * i)])
+        _add_progress(db_session, pid, tid2, [(day, 10.0 * i)])
+        if i > 0:
+            db_session.add(
+                TaskResourceUsage(
+                    project_id=pid,
+                    task_id=tid1,
+                    resource_id=resource.id,  # type: ignore[arg-type]
+                    usage_date=day,
+                    quantity=700.0,
+                    usage_type="ACTUAL",
+                )
+            )
+            db_session.add(
+                TaskResourceUsage(
+                    project_id=pid,
+                    task_id=tid2,
+                    resource_id=resource.id,  # type: ignore[arg-type]
+                    usage_date=day,
+                    quantity=700.0,
+                    usage_type="ACTUAL",
+                )
+            )
+    await db_session.commit()
+
+    resp = await client.post(f"/projects/{pid}/allocation-guess/profile/rebuild")
+    assert resp.status_code == 201, resp.text
+    profile = resp.json()["profile"]
+    diag = profile["diagnostics"]
+    assert diag["signalUnit"] == "QUANTITY"
+    assert diag["categoryGroupCount"] == 1
+    assert diag["effectiveTaskCount"] == 1  # 同步的两栋楼合并为同一阶段参数
+    assert profile["strategy"] == "REGRESSION", diag
+    s1 = next(e["strength"] for e in profile["entries"] if e["taskId"] == tid1)
+    s2 = next(e["strength"] for e in profile["entries"] if e["taskId"] == tid2)
+    assert 0.3 <= s1 <= 0.7 and abs(s1 - s2) < 1e-9, (s1, s2)
+
+    # 猜测 1/10（处于区间 1/6-1/10 内，无当日进度记录但有区间展开权重）
+    batch = await _make_batch(db_session, pid, dt.date(2026, 1, 10), resource, 70)
+    resp = await client.post(
+        f"/projects/{pid}/allocation-guess/batches/{batch.id}/guess"
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["signalUnit"] == "QUANTITY"
+    assert data["profileId"] == profile["id"]
+    by_task = {i["taskId"]: i["quantity"] for i in data["items"]}
+    assert sum(by_task.values()) == 70
+    # 权重比 = 工程量比 20000:8000 = 5:2 → 50:20
+    assert by_task == {tid1: 50, tid2: 20}, by_task
+
+
+async def test_building_area_fallback_with_factor(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    project: Project,
+    resource: Resource,
+):
+    """未填分阶段工程量时，用楼栋建筑面积 × 含量系数折算工程量。"""
+    from src.models.building import Building
+    from src.models.resource_usage import TaskResourceUsage
+
+    pid = project.id
+    assert pid is not None
+    building = Building(project_id=pid, name="3#楼", building_area=15000.0)
+    db_session.add(building)
+    await db_session.commit()
+    await db_session.refresh(building)
+
+    # Q = 15000 × 0.8 = 12000 → 10 个百分点 = 1200 工程量单位；e=0.3 → 360/区间
+    task = Task(
+        project_id=pid,
+        code="AR-1",
+        name="基础",
+        duration=10.0,
+        category="基础",
+        building_id=building.id,
+        area_factor=0.8,
+        quantity_unit="m³",
+    )
+    db_session.add(task)
+    await db_session.commit()
+    await db_session.refresh(task)
+    tid = task.id
+    assert tid is not None
+
+    for i in range(4):
+        day = dt.date(2026, 1, 1) + dt.timedelta(days=i * 5)
+        _add_progress(db_session, pid, tid, [(day, 10.0 * i)])
+        if i > 0:
+            db_session.add(
+                TaskResourceUsage(
+                    project_id=pid,
+                    task_id=tid,
+                    resource_id=resource.id,  # type: ignore[arg-type]
+                    usage_date=day,
+                    quantity=360.0,
+                    usage_type="ACTUAL",
+                )
+            )
+    await db_session.commit()
+
+    resp = await client.post(f"/projects/{pid}/allocation-guess/profile/rebuild")
+    assert resp.status_code == 201, resp.text
+    profile = resp.json()["profile"]
+    assert profile["diagnostics"]["signalUnit"] == "QUANTITY"
+    entry = next(e for e in profile["entries"] if e["taskId"] == tid)
+    assert 0.2 <= entry["strength"] <= 0.4, entry
+
+
+async def test_task_quantity_fields_roundtrip(
+    client: AsyncClient,
+    project: Project,
+):
+    """任务创建/更新支持 quantity/quantityUnit/areaFactor 字段（工序用 category）。"""
+    pid = project.id
+    assert pid is not None
+    payload = {
+        "name": "主体结构",
+        "duration": 5.0,
+        "code": "QF-1",
+        "category": "主体",
+        "quantity": 20000.0,
+        "quantityUnit": "m²",
+        "areaFactor": 1.0,
+    }
+    resp = await client.post(f"/projects/{pid}/task", json=payload)
+    assert resp.status_code == 201, resp.text
+    created = resp.json()
+    assert created["category"] == "主体"
+    assert created["quantity"] == 20000.0
+    assert created["quantityUnit"] == "m²"
+    assert created["areaFactor"] == 1.0
+
+    resp = await client.put(
+        f"/projects/{pid}/task/{created['id']}",
+        json={"quantity": None, "category": "基础"},
+    )
+    assert resp.status_code == 200, resp.text
+    updated = resp.json()
+    assert updated["quantity"] is None
+    assert updated["category"] == "基础"
+
+
+async def test_plan_task_quantity_fields_roundtrip(
+    client: AsyncClient,
+    project: Project,
+):
+    """计划任务同样支持 quantity/quantityUnit/areaFactor 字段。"""
+    pid = project.id
+    assert pid is not None
+    payload = {
+        "name": "计划主体",
+        "duration": 5.0,
+        "code": "PQF-1",
+        "category": "主体",
+        "quantity": 12000.0,
+        "quantityUnit": "m²",
+        "areaFactor": 0.9,
+    }
+    resp = await client.post(f"/projects/{pid}/plan-task", json=payload)
+    assert resp.status_code == 201, resp.text
+    created = resp.json()
+    assert created["category"] == "主体"
+    assert created["quantity"] == 12000.0
+    assert created["quantityUnit"] == "m²"
+    assert created["areaFactor"] == 0.9

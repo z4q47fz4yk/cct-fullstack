@@ -32,6 +32,7 @@ const tableHeaders = [
   { key: 'name', label: '任务名称', width: 'w-44', center: false },
   { key: 'scope', label: '关联区块', width: 'w-32', center: true },
   { key: 'building', label: '关联楼栋', width: 'w-32', center: true },
+  { key: 'quantity', label: '工程量', width: 'w-28', center: true },
   { key: 'category', label: '类别', width: 'w-24', center: true },
   { key: 'completed', label: '完成度', width: 'w-24', center: true },
   { key: 'duration', label: '工期(天)', width: 'w-20', center: true },
@@ -172,6 +173,18 @@ function truncateDescription(desc: string, maxLength: number = 50): string {
                 {{ buildingName(task) }}
               </span>
               <span v-else class="text-sm text-neutral-content italic">未关联</span>
+            </td>
+
+            <!-- 工程量 -->
+            <td class="text-center">
+              <span
+                v-if="task.quantity != null"
+                class="font-num text-sm text-nowrap"
+                :title="`工程量 ${task.quantity} ${task.quantityUnit || ''}`"
+              >
+                {{ task.quantity }} {{ task.quantityUnit }}
+              </span>
+              <span v-else class="text-sm text-neutral-content italic">—</span>
             </td>
 
             <!-- 类别 -->

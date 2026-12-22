@@ -17,7 +17,7 @@ from src.schemas.task import TaskUpdate
 # ---------------------------------------------------------------------------
 
 _STRICT: dict[type[BaseModel], set[str]] = {
-    TaskUpdate: {"code", "name", "duration", "completed"},
+    TaskUpdate: {"code", "name", "duration", "category", "completed", "quantity_unit"},
     ProjectUpdate: {
         "name",
         "is_active",
@@ -44,7 +44,7 @@ _STRICT: dict[type[BaseModel], set[str]] = {
 }
 
 _NULLABLE: dict[type[BaseModel], set[str]] = {
-    TaskUpdate: {"description"},
+    TaskUpdate: {"description", "quantity", "area_factor"},
     ProjectUpdate: {
         "description",
         "land_area",

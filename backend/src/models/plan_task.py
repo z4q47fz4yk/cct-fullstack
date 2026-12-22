@@ -43,6 +43,16 @@ class PlanTask(TimeStampMixin, ProjectScopeMixin, SQLModel, table=True):
         sa_column_kwargs={"server_default": ""},
         description="任务类别",
     )
+    quantity: Annotated[TaskBaseFields.Quantity | None, Field(default=None)]
+    quantity_unit: Annotated[
+        TaskBaseFields.QuantityUnit,
+        Field(
+            default="",
+            nullable=False,
+            sa_column_kwargs={"server_default": ""},
+        ),
+    ]
+    area_factor: Annotated[TaskBaseFields.AreaFactor | None, Field(default=None)]
     duration: Annotated[TaskBaseFields.Duration, Field(default=1.0)]
     completed: Annotated[TaskBaseFields.Completed, Field(default=0.0)]
     sort_order: int = Field(

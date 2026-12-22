@@ -25,6 +25,19 @@ class AllocationStrategy(enum.StrEnum):
     REGRESSION = "REGRESSION"
 
 
+class AllocationSignalUnit(enum.StrEnum):
+    """估计所用信号单位。
+
+    PERCENT：进度百分点增量（未填写工程量且无楼栋面积时的回退口径）；
+    QUANTITY：工程量增量（进度百分点 × 分阶段工程量，或楼栋面积×含量系数）；
+    MIXED：项目内同时存在两种口径的工序。
+    """
+
+    PERCENT = "PERCENT"
+    QUANTITY = "QUANTITY"
+    MIXED = "MIXED"
+
+
 class AllocationDiagnosticsResp(CamelCaseRespMixin):
     """估计的诊断信息（对应报告第 3/4 章的诊断指标）。"""
 
@@ -42,6 +55,21 @@ class AllocationDiagnosticsResp(CamelCaseRespMixin):
     equation_count_ok: bool = Field(description="方程数是否达到下限 N>=3K'")
     progress_coverage_days: int = Field(ge=0, description="有进度记录的天数")
     usage_record_days: int = Field(ge=0, description="有实际用量的天数")
+    signal_unit: AllocationSignalUnit = Field(
+        default=AllocationSignalUnit.PERCENT,
+        description="强度估计所用信号单位：PERCENT=百分点, QUANTITY=工程量, MIXED=混合",
+    )
+    quantity_task_count: int = Field(
+        default=0, ge=0, description="按工程量信号估计的工序数"
+    )
+    percent_task_count: int = Field(
+        default=0, ge=0, description="按进度百分点信号估计的工序数"
+    )
+    category_group_count: int = Field(
+        default=0,
+        ge=0,
+        description="共享工序类别参数的类别组数（同工序类别多楼栋合并估计）",
+    )
     warnings: list[str] = Field(
         default_factory=list, description="诊断告警（方程不足、数据覆盖不足等）"
     )
@@ -56,7 +84,11 @@ class AllocationProfileEntryResp(CamelCaseRespMixin):
     task_code: str = Field(description="工序编码")
     task_name: str = Field(description="工序名称")
     strength: float = Field(
-        ge=0, description="强度：工序每推进 1 个百分点消耗该资源的量"
+        ge=0,
+        description=(
+            "强度：工程量模式下为工序每推进 1 个工程量单位消耗该资源的量；"
+            "百分点模式下为每推进 1 个百分点消耗的资源量"
+        ),
     )
 
 
@@ -97,6 +129,12 @@ class AllocationGuessResp(CamelCaseRespMixin):
     """日报批次的猜测分配结果。"""
 
     strategy: AllocationStrategy = Field(description="本次猜测使用的强度估计方式")
+    signal_unit: AllocationSignalUnit = Field(
+        default=AllocationSignalUnit.PERCENT,
+        description=(
+            "本次猜测使用的信号单位：PERCENT=百分点, QUANTITY=工程量, MIXED=混合"
+        ),
+    )
     profile_id: int | None = Field(
         default=None, description="使用的强度档案ID；冷启动即时估计时为空"
     )
@@ -106,6 +144,7 @@ class AllocationGuessResp(CamelCaseRespMixin):
 
 __all__ = [
     "AllocationStrategy",
+    "AllocationSignalUnit",
     "AllocationDiagnosticsResp",
     "AllocationProfileEntryResp",
     "AllocationProfileResp",

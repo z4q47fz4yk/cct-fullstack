@@ -7,6 +7,10 @@
   数据不足时退到均匀参考值（总量 / 总增量，分配等价于按进度增量等比分摊）。
 - 分配层：归属比例 M ∝ 强度 × 区间增量 × 区间展开权重，
   无填报的日子也获得份额，守恒、非负、时间窗自动满足。
+- 工程量信号（多楼栋并行）：工序填写了分阶段工程量（或关联楼栋有建筑面积）
+  时，进度增量按 Q/100 换算为工程量增量；同一工序类别（Task.category）的
+  多栋楼共享类别级单位工程量强度 e_{r,s}（参数共享定理）。未填写工程量时
+  回退为百分点信号。
 
 强度档案（历史参考值）存于 allocation_profile / allocation_profile_entry，
 “重建历史参考值”写入新档案；猜测批次时读取最新档案（按档案的区间长度
@@ -26,6 +30,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.models.allocation_profile import AllocationProfile, AllocationProfileEntry
+from src.models.building import Building
 from src.models.daily_report import ImportBatch, ImportBatchStatus
 from src.models.progress import TaskProgress
 from src.models.resource import Resource
@@ -36,6 +41,7 @@ from src.schemas.allocation_guess import (
     AllocationGuessItem,
     AllocationGuessResp,
     AllocationProfileResp,
+    AllocationSignalUnit,
     AllocationStrategy,
 )
 from src.schemas.daily_report import ImportBatchDetail
@@ -58,6 +64,16 @@ class BatchNotFoundError(ValueError):
 
 
 @dataclass
+class _TaskSignalSpec:
+    """工序的估计信号配置：工程量或百分点、换算比例、工序类别与单位。"""
+
+    scale: float = 1.0
+    mode: AllocationSignalUnit = AllocationSignalUnit.PERCENT
+    category: str = ""
+    unit: str = ""
+
+
+@dataclass
 class _TaskAxis:
     """单个工序的进度轴：每日最后一条累计值与差分出的增量。"""
 
@@ -67,6 +83,9 @@ class _TaskAxis:
     first_record_date: dt.date | None = None
     last_record_date: dt.date | None = None
     latest_percent: float = 0.0
+    signal_scale: float = 1.0
+    signal_mode: AllocationSignalUnit = AllocationSignalUnit.PERCENT
+    category: str = ""
 
 
 @dataclass
@@ -134,12 +153,79 @@ class AllocationGuessService:
         ).all()
         return {r.id: r for r in rows if r.id is not None}
 
+    async def _load_buildings(self) -> dict[int, Building]:
+        rows = (
+            await self.session.exec(
+                project_filter(select(Building), Building, self.project_id)
+            )
+        ).all()
+        return {b.id: b for b in rows if b.id is not None}
+
+    @staticmethod
+    def _building_area(building: Building | None) -> float:
+        """楼栋建筑面积（m²）：优先 building_area，其次地上+地下面积之和。"""
+        if building is None:
+            return 0.0
+        area = float(building.building_area) if building.building_area else 0.0
+        if area > 0:
+            return area
+        total = float(building.aboveground_building_area or 0.0) + float(
+            building.underground_building_area or 0.0
+        )
+        return total if total > 0 else 0.0
+
+    @classmethod
+    def _task_signal_spec(
+        cls, task: Task, buildings: dict[int, Building]
+    ) -> _TaskSignalSpec:
+        """确定单个工序的估计信号。
+
+        量纲说明：进度记录为 0-100 的百分点，100 个百分点对应工程量 Q，
+        因此 1 个百分点的工程量增量为 Q/100。信号比例
+        ``scale = Q/100``（量纲为工程量单位/百分点）；强度 e 的单位为
+        “资源量/工程量单位”。无工程量时 scale=1、模式 PERCENT，
+        保持原有百分点口径。
+        """
+        # Task.category 即“工序”概念（与决策看板按工序聚合口径一致）
+        category = (getattr(task, "category", "") or "").strip()
+        raw_quantity = task.quantity
+        quantity = (
+            float(raw_quantity)
+            if raw_quantity is not None and raw_quantity > 0
+            else 0.0
+        )
+        if quantity > 0:
+            return _TaskSignalSpec(
+                scale=quantity / 100.0,
+                mode=AllocationSignalUnit.QUANTITY,
+                category=category,
+            )
+        building = buildings.get(task.building_id) if task.building_id else None
+        area = cls._building_area(building)
+        if area > 0:
+            raw_factor = task.area_factor
+            factor = (
+                float(raw_factor) if raw_factor is not None and raw_factor > 0 else 1.0
+            )
+            return _TaskSignalSpec(
+                scale=area * factor / 100.0,
+                mode=AllocationSignalUnit.QUANTITY,
+                category=category,
+            )
+        return _TaskSignalSpec(
+            scale=1.0, mode=AllocationSignalUnit.PERCENT, category=category
+        )
+
     # ------------------------------------------------------------------
     # 进度轴：每日最后一条 → 差分（负增量按纠错合并为非负）
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _build_task_axis(task_id: int, rows: list[TaskProgress]) -> _TaskAxis:
+    def _build_task_axis(
+        task_id: int,
+        rows: list[TaskProgress],
+        spec: _TaskSignalSpec | None = None,
+    ) -> _TaskAxis:
         ordered = sorted(
             rows,
             key=lambda r: (
@@ -176,6 +262,7 @@ class AllocationGuessService:
             net = latest_by_date[last] - latest_by_date[dates[0]]
             delta_by_date[last] = max(delta_by_date.get(last, 0.0) + net, 0.0)
 
+        signal = spec or _TaskSignalSpec()
         return _TaskAxis(
             task_id=task_id,
             latest_by_date=latest_by_date,
@@ -183,6 +270,9 @@ class AllocationGuessService:
             first_record_date=dates[0] if dates else None,
             last_record_date=dates[-1] if dates else None,
             latest_percent=latest_by_date[dates[-1]] if dates else 0.0,
+            signal_scale=signal.scale,
+            signal_mode=signal.mode,
+            category=signal.category,
         )
 
     # ------------------------------------------------------------------
@@ -263,13 +353,16 @@ class AllocationGuessService:
                 interval_index[cur] = n
                 cur += dt.timedelta(days=1)
 
+        # interval_task_delta 存放的是信号增量：工程量模式为工程量增量
+        # （百分点增量 × Q/100），百分点模式即百分点增量本身。
         interval_task_delta: dict[int, dict[int, float]] = defaultdict(dict)
         for task_id, axis in axes.items():
             per_interval: dict[int, float] = defaultdict(float)
+            scale = axis.signal_scale
             for d, delta in axis.delta_by_date.items():
                 n = interval_index.get(d)
                 if n is not None:
-                    per_interval[n] += delta
+                    per_interval[n] += delta * scale
             for n, v in per_interval.items():
                 interval_task_delta[n][task_id] = v
 
@@ -300,24 +393,149 @@ class AllocationGuessService:
     # 估计
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _build_task_groups(
+        task_ids: list[int], axes: dict[int, _TaskAxis]
+    ) -> tuple[list[tuple[str, object]], dict[int, int], int]:
+        """构造回归列的分组：同工序类别且工程量模式的工序合并为一列。
+
+        背景（多楼栋并行报告·参数共享定理）：按楼栋拆分且同步推进的工序，
+        其百分点进度列成比例，单独强度不可辨识；在工程量信号下把同工序类别的
+        多栋楼合并为一列，共享类别级单位工程量强度 e_{r,s}。
+
+        - 工程量模式且填写了 category：按 ("category", 工序类别) 分组（多楼栋共享）；
+        - 其他（百分点回退、category 为空、无工程量）：按 ("task", task_id) 独立成列。
+        """
+        group_index: dict[tuple[str, object], int] = {}
+        group_keys: list[tuple[str, object]] = []
+        task_group: dict[int, int] = {}
+        category_names: set[str] = set()
+        for tid in task_ids:
+            axis = axes.get(tid)
+            mode = axis.signal_mode if axis else AllocationSignalUnit.PERCENT
+            category = axis.category if axis else ""
+            if mode == AllocationSignalUnit.QUANTITY and category:
+                key: tuple[str, object] = ("category", category)
+                category_names.add(category)
+            else:
+                key = ("task", tid)
+            idx = group_index.get(key)
+            if idx is None:
+                idx = len(group_keys)
+                group_index[key] = idx
+                group_keys.append(key)
+            task_group[tid] = idx
+        return group_keys, task_group, len(category_names)
+
+    @staticmethod
+    def _signal_summary(
+        task_ids: list[int], axes: dict[int, _TaskAxis]
+    ) -> tuple[AllocationSignalUnit, int, int]:
+        """统计各工序信号口径，返回 (总体信号单位, 工程量工序数, 百分点工序数)。"""
+        quantity_count = sum(
+            1
+            for tid in task_ids
+            if axes.get(tid) is not None
+            and axes[tid].signal_mode == AllocationSignalUnit.QUANTITY
+        )
+        percent_count = len(task_ids) - quantity_count
+        if quantity_count and percent_count:
+            unit = AllocationSignalUnit.MIXED
+        elif quantity_count:
+            unit = AllocationSignalUnit.QUANTITY
+        else:
+            unit = AllocationSignalUnit.PERCENT
+        return unit, quantity_count, percent_count
+
     async def estimate(self) -> _Estimation:
         """强度估计：诊断 → 均匀参考值 →（方程数足够时）区间回归。"""
         tasks = await self._load_tasks()
+        buildings = await self._load_buildings()
         progress_rows = await self._load_progress()
         usage_rows = await self._load_actual_usage()
 
-        axes: dict[int, _TaskAxis] = {
-            task_id: self._build_task_axis(task_id, rows)
-            for task_id, rows in progress_rows.items()
-        }
         task_ids = sorted(tasks)
+        specs = {
+            tid: self._task_signal_spec(task, buildings) for tid, task in tasks.items()
+        }
+        axes: dict[int, _TaskAxis] = {
+            tid: self._build_task_axis(tid, progress_rows.get(tid, []), specs.get(tid))
+            for tid in task_ids
+        }
+
+        signal_unit, quantity_task_count, percent_task_count = self._signal_summary(
+            task_ids, axes
+        )
+
+        warnings: list[str] = []
+        if signal_unit == AllocationSignalUnit.MIXED:
+            warnings.append(
+                f"部分工序按工程量信号估计（{quantity_task_count} 个），"
+                f"部分按进度百分点估计（{percent_task_count} 个），参考强度单位混合；"
+                "建议为全部工序填写工程量或关联楼栋面积"
+            )
+        category_no_quantity = sorted(
+            tasks[tid].code
+            for tid in task_ids
+            if specs[tid].category and specs[tid].mode == AllocationSignalUnit.PERCENT
+        )
+        if category_no_quantity:
+            preview = "、".join(category_no_quantity[:5])
+            if len(category_no_quantity) > 5:
+                preview += " 等"
+            warnings.append(
+                f"以下工序设置了工序类别但未填写工程量且关联楼栋缺少建筑面积，"
+                f"不会按工序类别共享强度：{preview}"
+            )
+        empty_category = sorted(
+            tasks[tid].code
+            for tid in task_ids
+            if specs[tid].mode == AllocationSignalUnit.QUANTITY
+            and not specs[tid].category
+        )
+        if empty_category:
+            preview = "、".join(empty_category[:5])
+            if len(empty_category) > 5:
+                preview += " 等"
+            warnings.append(
+                "以下工序填写了工程量但未填写工序类别（Task.category），"
+                f"按单工序独立估计，不跨楼栋共享强度：{preview}"
+            )
+        category_units: dict[str, set[str]] = defaultdict(set)
+        for tid in task_ids:
+            spec = specs[tid]
+            if (
+                spec.mode == AllocationSignalUnit.QUANTITY
+                and spec.category
+                and spec.unit
+            ):
+                category_units[spec.category].add(spec.unit)
+        for category, units in sorted(category_units.items()):
+            if len(units) > 1:
+                joined = "、".join(sorted(units))
+                warnings.append(
+                    f"工序类别「{category}」存在多种工程量单位（{joined}），"
+                    "共享类别参数会混合量纲，请统一单位"
+                )
+        if quantity_task_count > 0:
+            lacking = sorted(
+                tasks[tid].code
+                for tid in task_ids
+                if specs[tid].mode == AllocationSignalUnit.PERCENT
+            )
+            if lacking:
+                preview = "、".join(lacking[:5])
+                if len(lacking) > 5:
+                    preview += " 等"
+                warnings.append(
+                    f"以下工序按百分点信号回退（未填写工程量且楼栋无建筑面积）：{preview}"
+                )
 
         gaps_sorted = sorted(self._report_intervals(axes))
         l50 = self._percentile(gaps_sorted, 0.5)
         l80 = self._percentile(gaps_sorted, 0.8)
         h = max(1, math.ceil(l80))
 
-        warnings: list[str] = []
         structure = self._build_interval_structure(
             h=h, axes=axes, usage_rows=usage_rows
         )
@@ -339,17 +557,24 @@ class AllocationGuessService:
                     equation_count_ok=False,
                     progress_coverage_days=0,
                     usage_record_days=0,
+                    signal_unit=signal_unit,
+                    quantity_task_count=quantity_task_count,
+                    percent_task_count=percent_task_count,
+                    category_group_count=0,
                     warnings=["项目尚无进度与用量记录，猜测按未完工工序均分"],
                 ),
             )
         intervals, interval_index, interval_task_delta, interval_usage = structure
 
         n_intervals = len(intervals)
-        d_matrix = np.zeros((n_intervals, len(task_ids)))
-        task_col = {tid: j for j, tid in enumerate(task_ids)}
+        group_keys, task_group, category_group_count = self._build_task_groups(
+            task_ids, axes
+        )
+        group_count = len(group_keys)
+        d_matrix = np.zeros((n_intervals, group_count))
         for n, per_task in interval_task_delta.items():
             for tid, v in per_task.items():
-                d_matrix[n, task_col[tid]] = v
+                d_matrix[n, task_group[tid]] += v
         effective_task_count = (
             int(np.linalg.matrix_rank(d_matrix)) if n_intervals else 0
         )
@@ -359,13 +584,17 @@ class AllocationGuessService:
         has_usage = any(interval_usage.values())
         coverage_days = len({d for axis in axes.values() for d in axis.latest_by_date})
 
-        # 均匀参考值：总量 / 总增量（全部工序同值），作为冷启动强度
+        # 均匀参考值：总量 / 总工程量（或总百分点增量），作为冷启动强度
         # 与回归的中心。
-        uniform_strength: dict[int, dict[int, float]] = {}
+        uniform_scalar: dict[int, float] = {}
         for rid in interval_usage:
             total_usage = sum(interval_usage[rid].values())
-            uniform = total_usage / d_total if d_total > 0 else _EPS_STRENGTH
-            uniform_strength[rid] = dict.fromkeys(task_ids, uniform)
+            uniform_scalar[rid] = (
+                total_usage / d_total if d_total > 0 else _EPS_STRENGTH
+            )
+        uniform_strength: dict[int, dict[int, float]] = {
+            rid: dict.fromkeys(task_ids, val) for rid, val in uniform_scalar.items()
+        }
 
         strategy = AllocationStrategy.UNIFORM
         strength: dict[int, dict[int, float]] = dict(uniform_strength)
@@ -384,13 +613,19 @@ class AllocationGuessService:
             interval_days_arr = np.array(
                 [(b - a).days + 1 for a, b in intervals], dtype=float
             )
-            strength = self._regress(
-                task_ids=task_ids,
+            group_strength = self._regress(
                 interval_days_arr=interval_days_arr,
                 d_matrix=d_matrix,
                 interval_usage=interval_usage,
-                uniform_center=uniform_strength,
+                uniform_center={
+                    rid: [uniform_scalar[rid]] * group_count for rid in interval_usage
+                },
             )
+            # 工序类别共享参数展开到组内每道工序：profile 仍按 (资源, 工序) 存档
+            strength = {
+                rid: {tid: group_strength[rid][task_group[tid]] for tid in task_ids}
+                for rid in group_strength
+            }
 
         diagnostics = AllocationDiagnosticsResp(
             report_interval_median_days=l50,
@@ -401,6 +636,10 @@ class AllocationGuessService:
             equation_count_ok=equation_count_ok,
             progress_coverage_days=coverage_days,
             usage_record_days=len({u.usage_date for u in usage_rows}),
+            signal_unit=signal_unit,
+            quantity_task_count=quantity_task_count,
+            percent_task_count=percent_task_count,
+            category_group_count=category_group_count,
             warnings=warnings,
         )
         return _Estimation(
@@ -418,18 +657,20 @@ class AllocationGuessService:
     def _regress(
         self,
         *,
-        task_ids: list[int],
         interval_days_arr: np.ndarray,
         d_matrix: np.ndarray,
         interval_usage: dict[int, dict[int, float]],
-        uniform_center: dict[int, dict[int, float]],
-    ) -> dict[int, dict[int, float]]:
+        uniform_center: dict[int, list[float]],
+    ) -> dict[int, list[float]]:
         """非负最小二乘（以均匀参考值为中心的正则化）逐资源估计强度。
 
-        参数向量 β = [a_1..a_K, s]；设计矩阵 X = [D, h]（末列吸收非工序消耗）；
-        正则化 λ||a - ā||² 只作用于强度分量（增广行 [√(λ·scale) I_K, 0]）。
+        参数向量 β = [e_1..e_G, s]；设计矩阵 X = [D, h]（末列吸收非工序消耗）；
+        正则化 λ||e - ē||² 只作用于强度分量（增广行 [√(λ·scale) I_G, 0]）。
         λ 用后段检验选择：区间数 ≥ 6 时按 80/20 切分取后段误差最小者，
         否则用默认档 λ=0.1×scale。
+
+        返回 {resource_id: [各列强度]}，列对应 _build_task_groups 的分组
+        （工序类别组或独立工序）。
         """
         n_intervals, k = d_matrix.shape
         x_full = np.hstack([d_matrix, interval_days_arr.reshape(-1, 1)])
@@ -451,14 +692,12 @@ class AllocationGuessService:
             result = lsq_linear(x_aug, y_aug, bounds=(0.0, np.inf), max_iter=200)
             return np.asarray(result.x, dtype=float)
 
-        strength: dict[int, dict[int, float]] = {}
+        strength: dict[int, list[float]] = {}
         for rid, per_interval in interval_usage.items():
             y = np.zeros(n_intervals)
             for n, qty in per_interval.items():
                 y[n] += qty
-            center = np.array([
-                uniform_center.get(rid, {}).get(tid, 0.0) for tid in task_ids
-            ])
+            center = np.array(uniform_center.get(rid, [0.0] * k))
             if n_intervals >= 6:
                 split = max(int(n_intervals * 0.8), 1)
                 best_lam, best_err = default_lam, math.inf
@@ -471,10 +710,7 @@ class AllocationGuessService:
                 beta = solve(best_lam, y, center)
             else:
                 beta = solve(default_lam, y, center)
-            strength[rid] = {
-                tid: max(float(beta[j]), _EPS_STRENGTH)
-                for j, tid in enumerate(task_ids)
-            }
+            strength[rid] = [max(float(beta[j]), _EPS_STRENGTH) for j in range(k)]
         return strength
 
     # ------------------------------------------------------------------
@@ -580,11 +816,17 @@ class AllocationGuessService:
         self, profile: AllocationProfileResp
     ) -> _Estimation:
         """按档案的强度与区间长度重建估计结构（猜测时使用同一划分）。"""
+        tasks = await self._load_tasks()
+        buildings = await self._load_buildings()
         progress_rows = await self._load_progress()
         usage_rows = await self._load_actual_usage()
+        task_ids = sorted(tasks)
+        specs = {
+            tid: self._task_signal_spec(task, buildings) for tid, task in tasks.items()
+        }
         axes: dict[int, _TaskAxis] = {
-            task_id: self._build_task_axis(task_id, rows)
-            for task_id, rows in progress_rows.items()
+            tid: self._build_task_axis(tid, progress_rows.get(tid, []), specs.get(tid))
+            for tid in task_ids
         }
         h = profile.interval_days
         structure = self._build_interval_structure(
@@ -597,10 +839,44 @@ class AllocationGuessService:
         else:
             intervals, interval_index, interval_task_delta, _ = structure
 
+        profile_unit = profile.diagnostics.signal_unit
         strength: dict[int, dict[int, float]] = defaultdict(dict)
+        converted = False
         for entry in profile.entries:
-            strength[entry.resource_id][entry.task_id] = max(
-                entry.strength, _EPS_STRENGTH
+            axis = axes.get(entry.task_id)
+            value = max(entry.strength, _EPS_STRENGTH)
+            # 旧档案建立在百分点口径、当前工序已填写工程量/楼栋面积：
+            # 把“每百分点强度”换算为“每工程量单位强度”：
+            # e = a / (Q/100) = a / axis.signal_scale。
+            if (
+                profile_unit == AllocationSignalUnit.PERCENT
+                and axis is not None
+                and axis.signal_mode == AllocationSignalUnit.QUANTITY
+                and axis.signal_scale > 0
+            ):
+                value = value / axis.signal_scale
+                converted = True
+            strength[entry.resource_id][entry.task_id] = max(value, _EPS_STRENGTH)
+
+        # 猜测使用的信号口径按当前任务配置如实反映（含旧档案换算后的口径）
+        unit, qty_count, pct_count = self._signal_summary(task_ids, axes)
+        _, _, category_group_count = self._build_task_groups(task_ids, axes)
+        diagnostics = profile.diagnostics.model_copy(
+            update={
+                "signal_unit": unit,
+                "quantity_task_count": qty_count,
+                "percent_task_count": pct_count,
+                "category_group_count": category_group_count,
+            }
+        )
+        if converted and profile_unit != unit:
+            diagnostics = diagnostics.model_copy(
+                update={
+                    "warnings": [
+                        *diagnostics.warnings,
+                        "历史参考值档案为百分点口径，已按当前工序工程量换算为工程量口径",
+                    ]
+                }
             )
         return _Estimation(
             strategy=profile.strategy,
@@ -612,7 +888,7 @@ class AllocationGuessService:
             interval_index=interval_index,
             task_axes=axes,
             strength=dict(strength),
-            diagnostics=profile.diagnostics,
+            diagnostics=diagnostics,
             interval_task_delta=dict(interval_task_delta),
         )
 
@@ -723,6 +999,7 @@ class AllocationGuessService:
                 )
         return AllocationGuessResp(
             strategy=est.strategy,
+            signal_unit=est.diagnostics.signal_unit,
             profile_id=profile_id,
             warnings=warnings,
             items=items,

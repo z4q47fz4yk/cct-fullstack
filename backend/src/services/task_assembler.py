@@ -16,6 +16,9 @@ class AssemblableTask(Protocol):
     name: str
     description: str | None
     category: str
+    quantity: float | None
+    quantity_unit: str
+    area_factor: float | None
     duration: float
     completed: float
     sort_order: int
@@ -55,6 +58,9 @@ class TaskAssembler:
             "name": task.name,
             "description": task.description or "",
             "category": task.category or "",
+            "quantity": task.quantity,
+            "quantityUnit": task.quantity_unit or "",
+            "areaFactor": task.area_factor,
             "duration": task.duration,
             "completed": task.completed,
             "sortOrder": task.sort_order,

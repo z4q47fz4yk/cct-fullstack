@@ -45,6 +45,32 @@ const strategyLabel = computed(() => {
   }
 })
 
+const signalUnitLabel = computed(() => {
+  switch (storeV2.guessInfo?.signalUnit) {
+    case 'QUANTITY':
+      return '工程量'
+    case 'PERCENT':
+      return '百分点'
+    case 'MIXED':
+      return '混合单位'
+    default:
+      return ''
+  }
+})
+
+function signalUnitText(unit?: string) {
+  switch (unit) {
+    case 'QUANTITY':
+      return '工程量'
+    case 'PERCENT':
+      return '百分点'
+    case 'MIXED':
+      return '混合单位'
+    default:
+      return '百分点'
+  }
+}
+
 // 自动猜测：模型按强度档案分摊，人工可继续修改
 async function handleGuess() {
   if (isGuessing.value) return
@@ -55,9 +81,10 @@ async function handleGuess() {
     if (warnings.length > 0) {
       for (const w of warnings) notifyWarning({ title: '猜测提示', description: w })
     } else {
+      const unitPart = signalUnitLabel.value ? `（${signalUnitLabel.value}信号）` : ''
       notifySuccess({
         title: '已生成猜测分配',
-        description: `使用${strategyLabel.value ?? '均匀参考值'}完成分摊，可人工调整`,
+        description: `使用${strategyLabel.value ?? '均匀参考值'}${unitPart}完成分摊，可人工调整`,
       })
     }
   } catch (e) {
@@ -81,7 +108,7 @@ async function handleRebuild() {
       title: '历史参考值已更新',
       description: `估计方式：${
         resp.profile.strategy === 'REGRESSION' ? '区间回归' : '均匀参考值'
-      }；区间长度 ${resp.profile.intervalDays} 天；方程数 ${diag.intervalCount}`,
+      }（${signalUnitText(diag.signalUnit)}信号）；区间长度 ${resp.profile.intervalDays} 天；方程数 ${diag.intervalCount}`,
     })
   } catch (e) {
     notifyError({
@@ -193,7 +220,8 @@ async function goToConfirm() {
           >
             <span class="material-symbols-outlined icon-sm">insights</span>
             <span>
-              本批使用{{ strategyLabel }}完成分摊
+              本批使用{{ strategyLabel
+              }}<template v-if="signalUnitLabel">（{{ signalUnitLabel }}信号）</template>完成分摊
               <template v-if="storeV2.guessInfo.profileId != null">
                 （历史参考值档案 #{{ storeV2.guessInfo.profileId }}）
               </template>

@@ -76,7 +76,36 @@ class TaskBaseFields:
     Description = Annotated[str, Field(max_length=500, description="任务详细描述")]
     Category = Annotated[
         str,
-        Field(max_length=50, description="任务类别（自由文本，如：土建、安装、装饰）"),
+        Field(
+            max_length=50,
+            description=(
+                "工序类别（自由文本，如：基础、主体、二次结构、装修）；"
+                "同一类别、填写了工程量的不同楼栋共享单位工程量强度估计"
+            ),
+        ),
+    ]
+    Quantity = Annotated[
+        float,
+        Field(
+            ge=0,
+            description=(
+                "分阶段工程量 Q（m³/m²/延米）；为空时按关联楼栋建筑面积"
+                "×每平米含量系数折算"
+            ),
+        ),
+    ]
+    QuantityUnit = Annotated[
+        str,
+        Field(max_length=20, description="工程量单位（如：m³、m²、延米）"),
+    ]
+    AreaFactor = Annotated[
+        float,
+        Field(
+            ge=0,
+            description=(
+                "每平方米含量系数 α（未填分阶段工程量时，工程量 = 楼栋建筑面积 × 系数）"
+            ),
+        ),
     ]
     Completed = Annotated[float, Field(ge=0.0, le=1.0, description="完成度 0-1")]
     # 实际工序与计划工序共用的验收窗口定义；nullability/default 由各使用处补充
@@ -105,6 +134,9 @@ class TaskCreate(TaskBase):
     code: TaskBaseFields.Code
     description: TaskBaseFields.Description = ""
     category: TaskBaseFields.Category = ""
+    quantity: TaskBaseFields.Quantity | None = Field(default=None)
+    quantity_unit: TaskBaseFields.QuantityUnit = ""
+    area_factor: TaskBaseFields.AreaFactor | None = Field(default=None)
     completed: TaskBaseFields.Completed = 0.0
     sort_order: TaskBaseFields.SortOrder = 0
     predecessor_ids: list[int] | None = Field(
@@ -150,6 +182,7 @@ class TaskUpdate(CamelCaseRespMixin):
     name: Annotated[TaskBaseFields.Name, Field(default=None)]
     duration: Annotated[TaskBaseFields.Duration, Field(default=None)]
     category: Annotated[TaskBaseFields.Category, Field(default=None)]
+    quantity_unit: Annotated[TaskBaseFields.QuantityUnit, Field(default=None)]
     completed: Annotated[TaskBaseFields.Completed, Field(default=None)]
     sort_order: Annotated[TaskBaseFields.SortOrder, Field(default=None)]
 
@@ -161,10 +194,23 @@ class TaskUpdate(CamelCaseRespMixin):
     building_id: int | None = Field(
         default=None, description="关联楼栋ID（null 解除关联）"
     )
+    quantity: TaskBaseFields.Quantity | None = Field(
+        default=None, description="分阶段工程量（null 清空）"
+    )
+    area_factor: TaskBaseFields.AreaFactor | None = Field(
+        default=None, description="每平方米含量系数（null 清空）"
+    )
     window_days: TaskBaseFields.WindowDays | None = Field(default=None)
 
     @field_validator(
-        "code", "name", "duration", "category", "completed", "sort_order", mode="before"
+        "code",
+        "name",
+        "duration",
+        "category",
+        "quantity_unit",
+        "completed",
+        "sort_order",
+        mode="before",
     )
     @classmethod
     def validate_not_null_fields(cls, value: object, info):
@@ -211,7 +257,10 @@ class TaskResp(TaskBase, TimeStampRespMixin):
     id: int = Field(description="任务ID")
     code: str = Field(description="任务编码，如 TC-001")
     description: str = Field(description="任务详细描述")
-    category: str = Field(description="任务类别")
+    category: str = Field(description="工序类别")
+    quantity: float | None = Field(description="分阶段工程量")
+    quantity_unit: str = Field(description="工程量单位")
+    area_factor: float | None = Field(description="每平方米含量系数")
     completed: float = Field(description="完成度 0-1")
     sort_order: int = Field(description="排序号（越小越靠前）")
     block_ids: list[int] = Field(default_factory=list, description="关联区块ID列表")

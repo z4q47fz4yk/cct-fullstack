@@ -10330,6 +10330,32 @@
             "title": "Usagerecorddays",
             "description": "有实际用量的天数"
           },
+          "signalUnit": {
+            "$ref": "#/components/schemas/AllocationSignalUnit",
+            "description": "强度估计所用信号单位：PERCENT=百分点, QUANTITY=工程量, MIXED=混合",
+            "default": "PERCENT"
+          },
+          "quantityTaskCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Quantitytaskcount",
+            "description": "按工程量信号估计的工序数",
+            "default": 0
+          },
+          "percentTaskCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Percenttaskcount",
+            "description": "按进度百分点信号估计的工序数",
+            "default": 0
+          },
+          "categoryGroupCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Categorygroupcount",
+            "description": "共享工序类别参数的类别组数（同工序类别多楼栋合并估计）",
+            "default": 0
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -10412,6 +10438,11 @@
             "$ref": "#/components/schemas/AllocationStrategy",
             "description": "本次猜测使用的强度估计方式"
           },
+          "signalUnit": {
+            "$ref": "#/components/schemas/AllocationSignalUnit",
+            "description": "本次猜测使用的信号单位：PERCENT=百分点, QUANTITY=工程量, MIXED=混合",
+            "default": "PERCENT"
+          },
           "profileId": {
             "anyOf": [
               {
@@ -10480,7 +10511,7 @@
             "type": "number",
             "minimum": 0.0,
             "title": "Strength",
-            "description": "强度：工序每推进 1 个百分点消耗该资源的量"
+            "description": "强度：工程量模式下为工序每推进 1 个工程量单位消耗该资源的量；百分点模式下为每推进 1 个百分点消耗的资源量"
           }
         },
         "type": "object",
@@ -10562,6 +10593,16 @@
         ],
         "title": "AllocationProfileResp",
         "description": "当前历史参考值（强度档案）。"
+      },
+      "AllocationSignalUnit": {
+        "type": "string",
+        "enum": [
+          "PERCENT",
+          "QUANTITY",
+          "MIXED"
+        ],
+        "title": "AllocationSignalUnit",
+        "description": "估计所用信号单位。\n\nPERCENT：进度百分点增量（未填写工程量且无楼栋面积时的回退口径）；\nQUANTITY：工程量增量（进度百分点 × 分阶段工程量，或楼栋面积×含量系数）；\nMIXED：项目内同时存在两种口径的工序。"
       },
       "AllocationStrategy": {
         "type": "string",
@@ -19105,8 +19146,41 @@
             "type": "string",
             "maxLength": 50,
             "title": "Category",
-            "description": "任务类别（自由文本，如：土建、安装、装饰）",
+            "description": "工序类别（自由文本，如：基础、主体、二次结构、装修）；同一类别、填写了工程量的不同楼栋共享单位工程量强度估计",
             "default": ""
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "分阶段工程量 Q（m³/m²/延米）；为空时按关联楼栋建筑面积×每平米含量系数折算"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "quantityUnit": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Quantityunit",
+            "description": "工程量单位（如：m³、m²、延米）",
+            "default": ""
+          },
+          "areaFactor": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "每平方米含量系数 α（未填分阶段工程量时，工程量 = 楼栋建筑面积 × 系数）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Areafactor"
           },
           "completed": {
             "type": "number",
@@ -19554,7 +19628,36 @@
           "category": {
             "type": "string",
             "title": "Category",
-            "description": "任务类别"
+            "description": "工序类别"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity",
+            "description": "分阶段工程量"
+          },
+          "quantityUnit": {
+            "type": "string",
+            "title": "Quantityunit",
+            "description": "工程量单位"
+          },
+          "areaFactor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Areafactor",
+            "description": "每平方米含量系数"
           },
           "completed": {
             "type": "number",
@@ -19620,6 +19723,9 @@
           "code",
           "description",
           "category",
+          "quantity",
+          "quantityUnit",
+          "areaFactor",
           "completed",
           "sortOrder",
           "buildingId",
@@ -19766,7 +19872,13 @@
             "type": "string",
             "maxLength": 50,
             "title": "Category",
-            "description": "任务类别（自由文本，如：土建、安装、装饰）"
+            "description": "工序类别（自由文本，如：基础、主体、二次结构、装修）；同一类别、填写了工程量的不同楼栋共享单位工程量强度估计"
+          },
+          "quantityUnit": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Quantityunit",
+            "description": "工程量单位（如：m³、m²、延米）"
           },
           "completed": {
             "type": "number",
@@ -19819,6 +19931,34 @@
             ],
             "title": "Buildingid",
             "description": "关联楼栋ID（null 解除关联）"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "分阶段工程量 Q（m³/m²/延米）；为空时按关联楼栋建筑面积×每平米含量系数折算"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity",
+            "description": "分阶段工程量（null 清空）"
+          },
+          "areaFactor": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "每平方米含量系数 α（未填分阶段工程量时，工程量 = 楼栋建筑面积 × 系数）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Areafactor",
+            "description": "每平方米含量系数（null 清空）"
           },
           "windowDays": {
             "anyOf": [
@@ -19886,7 +20026,36 @@
           "category": {
             "type": "string",
             "title": "Category",
-            "description": "任务类别"
+            "description": "工序类别"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity",
+            "description": "分阶段工程量"
+          },
+          "quantityUnit": {
+            "type": "string",
+            "title": "Quantityunit",
+            "description": "工程量单位"
+          },
+          "areaFactor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Areafactor",
+            "description": "每平方米含量系数"
           },
           "completed": {
             "type": "number",
@@ -19965,6 +20134,9 @@
           "code",
           "description",
           "category",
+          "quantity",
+          "quantityUnit",
+          "areaFactor",
           "completed",
           "sortOrder",
           "buildingId",

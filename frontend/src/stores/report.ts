@@ -18,12 +18,13 @@ type AllocationSource = 'MANUAL' | 'MODEL'
 /** 一次猜测使用的估计方式与诊断信息（持久化，刷新后可恢复展示） */
 export interface GuessInfo {
   strategy: string
+  signalUnit?: string
   warnings: string[]
   profileId: number | null
 }
 
 function emptyGuessInfo(): GuessInfo {
-  return { strategy: '', warnings: [], profileId: null }
+  return { strategy: '', signalUnit: '', warnings: [], profileId: null }
 }
 
 export const useDailyReportStoreV2 = defineStore('report', () => {
@@ -167,6 +168,7 @@ export const useDailyReportStoreV2 = defineStore('report', () => {
     }
     guessInfo.value = {
       strategy: resp.strategy,
+      signalUnit: resp.signalUnit ?? '',
       warnings: resp.warnings ?? [],
       profileId: resp.profileId ?? null,
     }
