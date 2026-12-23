@@ -3,18 +3,9 @@ allowBuilds:
   vue-echarts: true
   es5-ext: true
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@0.2.4
-  vite-plus: 0.2.4
-  vitest: 4.1.10
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
 onlyBuiltDependencies:
   - esbuild
 overrides:
-  vite: 'catalog:'
-  vitest: 'catalog:'
-peerDependencyRules:
-  allowAny:
-    - vite
-    - vitest
-  allowedVersions:
-    vite: '*'
-    vitest: '*'
+  vite@*: 'catalog:'

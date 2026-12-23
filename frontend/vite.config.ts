@@ -1,7 +1,6 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { loadEnv } from 'vite'
-import { defineConfig } from 'vite-plus'
+import { loadEnv, defineConfig } from 'vite-plus';
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
 // import vize from '@vizejs/vite-plugin'
@@ -122,6 +121,11 @@ export default defineConfig(({ mode }) => {
       },
     },
     test: {
+      // Vitest v4 compatibility: preserve mock call history.
+      // Remove after tests no longer rely on calls from setup or earlier tests.
+      // https://viteplus.dev/guide/vitest-v5#remove-unneeded-compatibility-settings
+      // https://vitest.dev/guide/migration/#clearmocks-is-enabled-by-default
+      clearMocks: false,
       alias: {
         '@/': new URL('./src', import.meta.url).pathname,
       },
