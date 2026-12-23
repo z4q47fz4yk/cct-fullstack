@@ -37,7 +37,7 @@ watch(
 
 const metric = computed<ChartPieMetric>(() => props.metric ?? 'emission')
 const usageType = computed<ChartPieUsageType>(() => props.usageType ?? 'ACTUAL')
-const { slices, totalEmission, isLoading } = useChartPieData(chartId, metric, usageType)
+const { slices, isLoading } = useChartPieData(chartId, metric, usageType)
 
 // 按 sortOrder 排序 → 过滤零值 → 上色
 const displayed = computed<PieSliceDatum[]>(() =>
@@ -47,17 +47,11 @@ const displayed = computed<PieSliceDatum[]>(() =>
 )
 
 const isCost = computed(() => metric.value === 'cost')
-const centerTotal = computed(() =>
-  isCost.value
-    ? `${fmtNumber(totalEmission.value / 10000, 2)} 万`
-    : formatTons(totalEmission.value),
-)
 
 const { chartOption, totalKg } = useTagPieChart({
   slices: displayed,
   showLegend: false,
-  centerTotal,
-  centerLabel: isCost.value ? '成本' : 'tCO₂e',
+  showCenter: false,
 })
 
 function formatSliceValue(value: number): string {
@@ -101,9 +95,8 @@ const isEmpty = computed(() => displayed.value.length === 0)
 
 <template>
   <div class="panel p-4">
-    <div class="flex items-center justify-between gap-3 mb-4">
+    <div class="mb-4">
       <h3 class="text-sm font-semibold text-base-content truncate">{{ chart.name }}</h3>
-      <span class="material-symbols-outlined icon-sm text-fg-subtle shrink-0">open_in_new</span>
     </div>
 
     <div v-if="isLoading" class="h-48 flex items-center justify-center">
@@ -122,23 +115,27 @@ const isEmpty = computed(() => displayed.value.length === 0)
       <p class="text-[11px] text-fg-subtle">录入资源使用量后自动展示</p>
     </div>
 
-    <div v-else class="flex items-center gap-4">
+    <div v-else class="flex items-center justify-center gap-6">
       <div class="w-44 h-44 shrink-0">
         <v-chart :option="finalOption" :autoresize="true" class="w-full h-full" />
       </div>
 
-      <!-- 自定义图例：名称 + 值 + 占比 -->
-      <div class="flex-1 min-w-0 flex flex-col gap-1.5">
-        <div v-for="slice in displayed" :key="slice.name" class="flex items-center gap-2 h-6">
-          <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: slice.color }" />
-          <span class="text-xs text-base-content truncate flex-1 min-w-0">{{ slice.name }}</span>
-          <span class="text-[11px] font-num text-base-content shrink-0">
+      <!-- 自定义图例：名称 + 值 + 占比（网格列宽随内容收缩，避免标签与数值间大段空白） -->
+      <div class="grid grid-cols-[auto_auto_auto] items-center gap-x-3 gap-y-1.5 min-w-0">
+        <template v-for="slice in displayed" :key="slice.name">
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: slice.color }" />
+            <span class="text-xs text-base-content truncate max-w-[10rem]" :title="slice.name">
+              {{ slice.name }}
+            </span>
+          </span>
+          <span class="text-[11px] font-num text-base-content text-right whitespace-nowrap">
             {{ formatSliceValue(slice.value) }}
           </span>
-          <span class="text-[11px] font-num text-fg-subtle w-11 text-right shrink-0">
+          <span class="text-[11px] font-num text-fg-subtle text-right whitespace-nowrap">
             {{ formatPct(slice.value, totalKg) }}
           </span>
-        </div>
+        </template>
       </div>
     </div>
   </div>

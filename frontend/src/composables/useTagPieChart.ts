@@ -24,6 +24,8 @@ interface UseTagPieChartOptions {
   centerTotal?: Ref<string>
   /** 中心副文案，缺省 "tCO₂e" */
   centerLabel?: string
+  /** 是否绘制环形中心文字（展示卡不绘制，避免与环形/数值遮挡） */
+  showCenter?: boolean
 }
 
 /**
@@ -34,7 +36,13 @@ interface UseTagPieChartOptions {
  * - 图例为右侧纵向，随主题切换
  */
 export function useTagPieChart(options: UseTagPieChartOptions) {
-  const { slices, showLegend = false, centerTotal, centerLabel = 'tCO₂e' } = options
+  const {
+    slices,
+    showLegend = false,
+    centerTotal,
+    centerLabel = 'tCO₂e',
+    showCenter = true,
+  } = options
 
   const totalKg = computed(() => slices.value.reduce((sum, s) => sum + s.value, 0))
 
@@ -71,35 +79,37 @@ export function useTagPieChart(options: UseTagPieChartOptions) {
             icon: 'circle' as const,
           }
         : undefined,
-      graphic: [
-        {
-          type: 'text' as const,
-          left: graphicLeft,
-          top: graphicTop,
-          style: {
-            text: centerLabel,
-            fontSize: 10,
-            fill: tc.label,
-            textAlign: 'center' as const,
-            textVerticalAlign: 'bottom' as const,
-            y: -10,
-          },
-        },
-        {
-          type: 'text' as const,
-          left: graphicLeft,
-          top: graphicTop,
-          style: {
-            text: centerText,
-            fontSize: 15,
-            fontWeight: 'bold' as const,
-            fill: tc.baseContent,
-            textAlign: 'center' as const,
-            textVerticalAlign: 'top' as const,
-            y: 12,
-          },
-        },
-      ],
+      graphic: showCenter
+        ? [
+            {
+              type: 'text' as const,
+              left: graphicLeft,
+              top: graphicTop,
+              style: {
+                text: centerLabel,
+                fontSize: 10,
+                fill: tc.label,
+                textAlign: 'center' as const,
+                textVerticalAlign: 'bottom' as const,
+                y: -10,
+              },
+            },
+            {
+              type: 'text' as const,
+              left: graphicLeft,
+              top: graphicTop,
+              style: {
+                text: centerText,
+                fontSize: 15,
+                fontWeight: 'bold' as const,
+                fill: tc.baseContent,
+                textAlign: 'center' as const,
+                textVerticalAlign: 'top' as const,
+                y: 12,
+              },
+            },
+          ]
+        : [],
       series: [
         {
           name: '碳排放',
