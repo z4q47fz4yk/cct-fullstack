@@ -7799,10 +7799,10 @@
                   "type": "null"
                 }
               ],
-              "description": "使用类型过滤：ACTUAL/PLANNED，默认 ACTUAL",
+              "description": "使用类型过滤：ACTUAL/PLANNED/ALL，默认 ACTUAL；ALL 表示合并实际与计划两类用量",
               "title": "Usagetype"
             },
-            "description": "使用类型过滤：ACTUAL/PLANNED，默认 ACTUAL"
+            "description": "使用类型过滤：ACTUAL/PLANNED/ALL，默认 ACTUAL；ALL 表示合并实际与计划两类用量"
           },
           {
             "name": "startDate",
@@ -9322,6 +9322,516 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TagChartDiagnosticsResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/decision/tasks": {
+      "get": {
+        "tags": [
+          "decision"
+        ],
+        "summary": "碳排放构成（工序）",
+        "description": "按工序聚合的碳排放与成本，用于决策工具·碳排放看板。",
+        "operationId": "get_decision_tasks",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "usageType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL",
+              "title": "Usagetype"
+            },
+            "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionTaskListResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/decision/cost-composition": {
+      "get": {
+        "tags": [
+          "decision"
+        ],
+        "summary": "成本构成",
+        "description": "按楼栋、按工序、按材料、按运输四个维度的成本构成。",
+        "operationId": "get_decision_cost_composition",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "usageType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL",
+              "title": "Usagetype"
+            },
+            "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionCostCompositionResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/decision/machinery": {
+      "get": {
+        "tags": [
+          "decision"
+        ],
+        "summary": "机械碳排放",
+        "description": "按能源类型（电动机械/燃油机械/其他机械）汇总机械碳排放。",
+        "operationId": "get_decision_machinery",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "usageType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL",
+              "title": "Usagetype"
+            },
+            "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionMachineryResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/decision/indicators": {
+      "get": {
+        "tags": [
+          "decision"
+        ],
+        "summary": "项目综合指标及横向对比",
+        "description": "返回全部项目的综合指标：总碳排放量、单位建筑面积碳排放强度、单位人员碳排放强度（按人工工日）、单位成本碳排放强度。传入 runId/solutionId 时当前项目采用优化解口径。",
+        "operationId": "get_decision_indicators",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "usageType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL",
+              "title": "Usagetype"
+            },
+            "description": "用量口径：ACTUAL/PLANNED/ALL，默认 ALL"
+          },
+          {
+            "name": "runId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "优化运行 ID（可选）",
+              "title": "Runid"
+            },
+            "description": "优化运行 ID（可选）"
+          },
+          {
+            "name": "solutionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "帕累托解 ID（可选）",
+              "title": "Solutionid"
+            },
+            "description": "帕累托解 ID（可选）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionIndicatorsResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/decision/progress-compare": {
+      "get": {
+        "tags": [
+          "decision"
+        ],
+        "summary": "计划/优化/实际进度对比",
+        "description": "逐工序展示计划、优化（帕累托解）与实际进度，并返回月度累计进度曲线。",
+        "operationId": "get_decision_progress_compare",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "优化运行 ID（可选）",
+              "title": "Runid"
+            },
+            "description": "优化运行 ID（可选）"
+          },
+          {
+            "name": "solutionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "帕累托解 ID（可选）",
+              "title": "Solutionid"
+            },
+            "description": "帕累托解 ID（可选）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionProgressCompareResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/decision/sensitivity": {
+      "get": {
+        "tags": [
+          "decision"
+        ],
+        "summary": "敏感性分析",
+        "description": "随着参数增加（碳汇价格 / 资金利率 / 运营管理费率），按等权综合评分展示选中的多目标方案变化。",
+        "operationId": "get_decision_sensitivity",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "参数类型：carbon_price / irr / management_rate",
+              "title": "Kind"
+            },
+            "description": "参数类型：carbon_price / irr / management_rate"
+          },
+          {
+            "name": "runId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "优化运行 ID（可选）",
+              "title": "Runid"
+            },
+            "description": "优化运行 ID（可选）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionSensitivityResp"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/decision/monthly-compare": {
+      "get": {
+        "tags": [
+          "decision"
+        ],
+        "summary": "月度对比",
+        "description": "综合最优成果与计划进度、实际进度下每月的碳排放、成本、进度对比。",
+        "operationId": "get_decision_monthly_compare",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "优化运行 ID（可选）",
+              "title": "Runid"
+            },
+            "description": "优化运行 ID（可选）"
+          },
+          {
+            "name": "solutionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "帕累托解 ID（可选）",
+              "title": "Solutionid"
+            },
+            "description": "帕累托解 ID（可选）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionMonthlyCompareResp"
                 }
               }
             }
@@ -12542,6 +13052,790 @@
           "warnings"
         ],
         "title": "DailyReportParseResp"
+      },
+      "DecisionCostCompositionResp": {
+        "properties": {
+          "byBuilding": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionSliceItem"
+            },
+            "type": "array",
+            "title": "Bybuilding",
+            "description": "按楼栋"
+          },
+          "byProcess": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionSliceItem"
+            },
+            "type": "array",
+            "title": "Byprocess",
+            "description": "按工序类别（Task.category）"
+          },
+          "byMaterial": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionSliceItem"
+            },
+            "type": "array",
+            "title": "Bymaterial",
+            "description": "按材料资源"
+          },
+          "byTransport": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionSliceItem"
+            },
+            "type": "array",
+            "title": "Bytransport",
+            "description": "按运输资源"
+          }
+        },
+        "type": "object",
+        "required": [
+          "byBuilding",
+          "byProcess",
+          "byMaterial",
+          "byTransport"
+        ],
+        "title": "DecisionCostCompositionResp",
+        "description": "成本构成（按楼栋、按工序、按材料、按运输）。"
+      },
+      "DecisionIndicatorRow": {
+        "properties": {
+          "projectId": {
+            "type": "integer",
+            "title": "Projectid",
+            "description": "项目ID"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "项目名称"
+          },
+          "isCurrent": {
+            "type": "boolean",
+            "title": "Iscurrent",
+            "description": "是否为当前请求项目",
+            "default": false
+          },
+          "optimized": {
+            "type": "boolean",
+            "title": "Optimized",
+            "description": "是否采用优化解口径",
+            "default": false
+          },
+          "buildingArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buildingarea",
+            "description": "建筑面积（m²）"
+          },
+          "totalEmission": {
+            "type": "number",
+            "title": "Totalemission",
+            "description": "总碳排放量（kgCO2e）"
+          },
+          "totalCost": {
+            "type": "number",
+            "title": "Totalcost",
+            "description": "总成本（元）"
+          },
+          "laborDays": {
+            "type": "number",
+            "title": "Labordays",
+            "description": "总人工投入（工日）"
+          },
+          "emissionPerArea": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emissionperarea",
+            "description": "单位建筑面积碳排放强度（kgCO2e/m²）"
+          },
+          "emissionPerLabor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emissionperlabor",
+            "description": "单位人员碳排放强度（kgCO2e/工日）"
+          },
+          "emissionPerCost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emissionpercost",
+            "description": "单位成本碳排放强度（kgCO2e/万元）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "projectId",
+          "name",
+          "totalEmission",
+          "totalCost",
+          "laborDays"
+        ],
+        "title": "DecisionIndicatorRow",
+        "description": "单个项目的综合指标。"
+      },
+      "DecisionIndicatorsResp": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "description": "用量口径：ACTUAL/PLANNED/ALL"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid",
+            "description": "采用的优化运行ID"
+          },
+          "solutionId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solutionid",
+            "description": "采用的帕累托解ID"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionIndicatorRow"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "各项目指标（含当前项目）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "items"
+        ],
+        "title": "DecisionIndicatorsResp",
+        "description": "项目综合指标及项目横向对比响应。"
+      },
+      "DecisionMachineryResource": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "机械资源名称"
+          },
+          "emission": {
+            "type": "number",
+            "title": "Emission",
+            "description": "碳排放量（kgCO2e）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "emission"
+        ],
+        "title": "DecisionMachineryResource",
+        "description": "机械资源排放明细。"
+      },
+      "DecisionMachineryResp": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionMachineryRow"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "按能源类型汇总的机械碳排放"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "DecisionMachineryResp",
+        "description": "机械碳排放柱状图响应。"
+      },
+      "DecisionMachineryRow": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "能源类型：electric/fuel/other"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "展示名称：电动机械/燃油机械/其他机械"
+          },
+          "emission": {
+            "type": "number",
+            "title": "Emission",
+            "description": "碳排放量（kgCO2e）"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionMachineryResource"
+            },
+            "type": "array",
+            "title": "Resources",
+            "description": "该类型机械明细"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "emission",
+          "resources"
+        ],
+        "title": "DecisionMachineryRow",
+        "description": "按能源类型归类的机械碳排放。"
+      },
+      "DecisionMonthlyCompareResp": {
+        "properties": {
+          "anchorDate": {
+            "type": "string",
+            "format": "date",
+            "title": "Anchordate",
+            "description": "月度序列锚点日期"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid",
+            "description": "采用的优化运行ID"
+          },
+          "solutionId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solutionid",
+            "description": "采用的帕累托解ID"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionMonthlyRow"
+            },
+            "type": "array",
+            "title": "Months",
+            "description": "按月对比序列"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anchorDate",
+          "months"
+        ],
+        "title": "DecisionMonthlyCompareResp",
+        "description": "多目标优化结果看板·月度对比响应。"
+      },
+      "DecisionMonthlyRow": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month",
+            "description": "月份 YYYY-MM"
+          },
+          "optimal": {
+            "$ref": "#/components/schemas/DecisionMonthlySeries",
+            "description": "综合最优成果"
+          },
+          "planned": {
+            "$ref": "#/components/schemas/DecisionMonthlySeries",
+            "description": "计划进度口径"
+          },
+          "actual": {
+            "$ref": "#/components/schemas/DecisionMonthlySeries",
+            "description": "实际进度口径"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "optimal",
+          "planned",
+          "actual"
+        ],
+        "title": "DecisionMonthlyRow",
+        "description": "单月三序列（综合最优/计划/实际）对比。"
+      },
+      "DecisionMonthlySeries": {
+        "properties": {
+          "emission": {
+            "type": "number",
+            "title": "Emission",
+            "description": "当月碳排放（kgCO2e）"
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "description": "当月成本（元）"
+          },
+          "progress": {
+            "type": "number",
+            "title": "Progress",
+            "description": "月末累计进度（%）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "emission",
+          "cost",
+          "progress"
+        ],
+        "title": "DecisionMonthlySeries",
+        "description": "月度对比序列点。"
+      },
+      "DecisionProgressCompareResp": {
+        "properties": {
+          "anchorDate": {
+            "type": "string",
+            "format": "date",
+            "title": "Anchordate",
+            "description": "工期天数换算锚点日期"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid",
+            "description": "采用的优化运行ID"
+          },
+          "solutionId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solutionid",
+            "description": "采用的帕累托解ID"
+          },
+          "planDuration": {
+            "type": "number",
+            "title": "Planduration",
+            "description": "计划总工期（天）"
+          },
+          "optimizedDuration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimizedduration",
+            "description": "优化总工期（天）"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionProgressTaskRow"
+            },
+            "type": "array",
+            "title": "Tasks",
+            "description": "逐工序对照"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionProgressMonth"
+            },
+            "type": "array",
+            "title": "Months",
+            "description": "月度累计进度曲线"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anchorDate",
+          "planDuration",
+          "tasks",
+          "months"
+        ],
+        "title": "DecisionProgressCompareResp",
+        "description": "进度管理展示看板响应。"
+      },
+      "DecisionProgressMonth": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month",
+            "description": "月份 YYYY-MM"
+          },
+          "planProgress": {
+            "type": "number",
+            "title": "Planprogress",
+            "description": "计划累计进度（%）"
+          },
+          "optimizedProgress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimizedprogress",
+            "description": "优化累计进度（%）"
+          },
+          "actualProgress": {
+            "type": "number",
+            "title": "Actualprogress",
+            "description": "实际累计进度（%）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "planProgress",
+          "actualProgress"
+        ],
+        "title": "DecisionProgressMonth",
+        "description": "月末累计进度对比点（百分比 0-100）。"
+      },
+      "DecisionProgressTaskRow": {
+        "properties": {
+          "building": {
+            "type": "string",
+            "title": "Building",
+            "description": "楼栋名称"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "description": "工序类别（Task.category；空值归入「未分类」）"
+          },
+          "taskCount": {
+            "type": "integer",
+            "title": "Taskcount",
+            "description": "聚合的任务数（同楼栋同工序多条任务时合并）"
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration",
+            "description": "名义工期合计（天）"
+          },
+          "planStartDay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planstartday",
+            "description": "计划开始（相对锚点天）"
+          },
+          "planEndDay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planendday",
+            "description": "计划完成（相对锚点天）"
+          },
+          "optStartDay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optstartday",
+            "description": "优化开始（相对锚点天）"
+          },
+          "optEndDay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optendday",
+            "description": "优化完成（相对锚点天）"
+          },
+          "actualStartDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualstartdate",
+            "description": "实际开始日期"
+          },
+          "actualCompletionDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualcompletiondate",
+            "description": "实际完成日期"
+          },
+          "actualStartDay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualstartday",
+            "description": "实际开始（相对锚点天）"
+          },
+          "actualEndDay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualendday",
+            "description": "实际完成/最新状态（相对锚点天）"
+          },
+          "currentPercent": {
+            "type": "number",
+            "title": "Currentpercent",
+            "description": "当前完成百分比",
+            "default": 0.0
+          },
+          "isCompleted": {
+            "type": "boolean",
+            "title": "Iscompleted",
+            "description": "是否完成",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "building",
+          "category",
+          "taskCount",
+          "duration"
+        ],
+        "title": "DecisionProgressTaskRow",
+        "description": "楼栋 × 工序（Task.category）的计划/优化/实际进度对照。"
+      },
+      "DecisionSensitivityPoint": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "参数取值（碳价元/t / 利率小数 / 管理费率小数）"
+          },
+          "solutionId": {
+            "type": "integer",
+            "title": "Solutionid",
+            "description": "选中的帕累托解ID"
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "description": "调整后的成本目标值（元）"
+          },
+          "emission": {
+            "type": "number",
+            "title": "Emission",
+            "description": "碳排放（kgCO2e）"
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration",
+            "description": "工期（天）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "solutionId",
+          "cost",
+          "emission",
+          "duration"
+        ],
+        "title": "DecisionSensitivityPoint",
+        "description": "敏感性分析单个参数取值下的方案选择结果。"
+      },
+      "DecisionSensitivityResp": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "参数类型：carbon_price/irr/management_rate"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid",
+            "description": "采用的优化运行ID"
+          },
+          "baselineValue": {
+            "type": "number",
+            "title": "Baselinevalue",
+            "description": "基准参数取值"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionSensitivityPoint"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "各参数取值下的选择结果"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "baselineValue",
+          "points"
+        ],
+        "title": "DecisionSensitivityResp",
+        "description": "敏感性分析响应（碳价 / 利率 / 运营管理费率）。"
+      },
+      "DecisionSliceItem": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "维度名称（楼栋/工序/材料/运输资源）"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "成本（元）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "DecisionSliceItem",
+        "description": "成本构成饼图切片。"
+      },
+      "DecisionTaskListResp": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionTaskRow"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "按工序聚合的排放与成本"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "DecisionTaskListResp",
+        "description": "工序维度碳排放构成响应。"
+      },
+      "DecisionTaskRow": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "description": "工序类别（Task.category；空值归入「未分类」）"
+          },
+          "emission": {
+            "type": "number",
+            "title": "Emission",
+            "description": "碳排放量（kgCO2e，可为负）"
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "description": "成本（元）"
+          },
+          "taskCount": {
+            "type": "integer",
+            "title": "Taskcount",
+            "description": "该工序类别下的任务数（跨楼栋）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "emission",
+          "cost",
+          "taskCount"
+        ],
+        "title": "DecisionTaskRow",
+        "description": "按工序（Task.category）聚合的碳排放与成本汇总。"
       },
       "DependencySnapshot": {
         "properties": {

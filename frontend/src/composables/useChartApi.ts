@@ -93,17 +93,19 @@ export type { ChartCreate, ChartUpdate }
  * chartId 为 null 时查询挂起（enabled=false）。
  */
 export type ChartPieMetric = 'emission' | 'cost'
+export type ChartPieUsageType = 'ACTUAL' | 'PLANNED' | 'ALL'
 
 export function useChartPieData(
   chartId: Ref<number | null>,
   metric: Ref<ChartPieMetric> = computed(() => 'emission'),
+  usageType: Ref<ChartPieUsageType> = computed(() => 'ACTUAL'),
 ) {
   const { currentProjectId } = useProjectContext()
   const { state, asyncStatus, error, refresh } = useQuery(() => ({
     ...getChartPieDataQuery({
       path: { project_id: currentProjectId.value!, id: chartId.value! },
       // 后端默认 ACTUAL（实际用量口径），显式传参避免歧义
-      query: { metric: metric.value, usageType: 'ACTUAL' },
+      query: { metric: metric.value, usageType: usageType.value },
     }),
     enabled: chartId.value !== null,
   }))

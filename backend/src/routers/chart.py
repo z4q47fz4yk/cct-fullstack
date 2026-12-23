@@ -335,7 +335,10 @@ async def get_chart_pie_data_endpoint(
     usage_type: Annotated[
         str | None,
         Query(
-            description="使用类型过滤：ACTUAL/PLANNED，默认 ACTUAL",
+            description=(
+                "使用类型过滤：ACTUAL/PLANNED/ALL，默认 ACTUAL；"
+                "ALL 表示合并实际与计划两类用量"
+            ),
             alias="usageType",
         ),
     ] = None,
@@ -354,12 +357,15 @@ async def get_chart_pie_data_endpoint(
 ) -> list[PieSlice]:
     await _get_chart_or_404(session, project.id, id)
 
-    parsed: UsageType = UsageType.ACTUAL
+    parsed: UsageType | None = UsageType.ACTUAL
     if usage_type is not None:
-        try:
-            parsed = UsageType(usage_type)
-        except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e)) from e
+        if usage_type.upper() == "ALL":
+            parsed = None
+        else:
+            try:
+                parsed = UsageType(usage_type)
+            except ValueError as e:
+                raise HTTPException(status_code=422, detail=str(e)) from e
 
     service = CarbonChartService(session, project.id)
     return await service.get_pie_data(

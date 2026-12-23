@@ -64,6 +64,11 @@ declare module 'vue-router/auto-routes' {
       | '/project/[projectId]/daily-report/allocate'
       | '/project/[projectId]/daily-report/import'
       | '/project/[projectId]/daily-report/review'
+      | '/project/[projectId]/decision'
+      | '/project/[projectId]/decision/carbon'
+      | '/project/[projectId]/decision/cost'
+      | '/project/[projectId]/decision/optimization'
+      | '/project/[projectId]/decision/progress'
       | '/project/[projectId]/insights'
       | '/project/[projectId]/insights/'
       | '/project/[projectId]/insights/compliance'
@@ -140,6 +145,44 @@ declare module 'vue-router/auto-routes' {
     '/project/[projectId]/daily-report/review': RouteRecordInfo<
       '/project/[projectId]/daily-report/review',
       '/project/:projectId/daily-report/review',
+      { projectId: ParamValue<true> },
+      { projectId: ParamValue<false> },
+      | never
+    >,
+    '/project/[projectId]/decision': RouteRecordInfo<
+      '/project/[projectId]/decision',
+      '/project/:projectId/decision',
+      { projectId: ParamValue<true> },
+      { projectId: ParamValue<false> },
+      | '/project/[projectId]/decision/carbon'
+      | '/project/[projectId]/decision/cost'
+      | '/project/[projectId]/decision/optimization'
+      | '/project/[projectId]/decision/progress'
+    >,
+    '/project/[projectId]/decision/carbon': RouteRecordInfo<
+      '/project/[projectId]/decision/carbon',
+      '/project/:projectId/decision/carbon',
+      { projectId: ParamValue<true> },
+      { projectId: ParamValue<false> },
+      | never
+    >,
+    '/project/[projectId]/decision/cost': RouteRecordInfo<
+      '/project/[projectId]/decision/cost',
+      '/project/:projectId/decision/cost',
+      { projectId: ParamValue<true> },
+      { projectId: ParamValue<false> },
+      | never
+    >,
+    '/project/[projectId]/decision/optimization': RouteRecordInfo<
+      '/project/[projectId]/decision/optimization',
+      '/project/:projectId/decision/optimization',
+      { projectId: ParamValue<true> },
+      { projectId: ParamValue<false> },
+      | never
+    >,
+    '/project/[projectId]/decision/progress': RouteRecordInfo<
+      '/project/[projectId]/decision/progress',
+      '/project/:projectId/decision/progress',
       { projectId: ParamValue<true> },
       { projectId: ParamValue<false> },
       | never
@@ -389,6 +432,11 @@ declare module 'vue-router/auto-routes' {
         | '/project/[projectId]/daily-report/allocate'
         | '/project/[projectId]/daily-report/import'
         | '/project/[projectId]/daily-report/review'
+        | '/project/[projectId]/decision'
+        | '/project/[projectId]/decision/carbon'
+        | '/project/[projectId]/decision/cost'
+        | '/project/[projectId]/decision/optimization'
+        | '/project/[projectId]/decision/progress'
         | '/project/[projectId]/insights'
         | '/project/[projectId]/insights/'
         | '/project/[projectId]/insights/compliance'
@@ -476,6 +524,50 @@ declare module 'vue-router/auto-routes' {
     'src/pages/project/[projectId]/daily-report/review.vue': {
       routes:
         | '/project/[projectId]/daily-report/review'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/project/[projectId]/decision.vue': {
+      routes:
+        | '/project/[projectId]/decision'
+        | '/project/[projectId]/decision/carbon'
+        | '/project/[projectId]/decision/cost'
+        | '/project/[projectId]/decision/optimization'
+        | '/project/[projectId]/decision/progress'
+      views:
+        | 'default'
+      pathParamNames:
+        | never
+    }
+    'src/pages/project/[projectId]/decision/carbon.vue': {
+      routes:
+        | '/project/[projectId]/decision/carbon'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/project/[projectId]/decision/cost.vue': {
+      routes:
+        | '/project/[projectId]/decision/cost'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/project/[projectId]/decision/optimization.vue': {
+      routes:
+        | '/project/[projectId]/decision/optimization'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/project/[projectId]/decision/progress.vue': {
+      routes:
+        | '/project/[projectId]/decision/progress'
       views:
         | never
       pathParamNames:

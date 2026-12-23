@@ -16,6 +16,7 @@ from src.routers import (
     building,
     chart,
     daily_report,
+    decision,
     diagnostics,
     evaluation,
     health,
@@ -108,6 +109,7 @@ app.include_router(progress.router)
 app.include_router(weather.router)
 app.include_router(evaluation.router)
 app.include_router(diagnostics.router)
+app.include_router(decision.router)
 app.include_router(ai.router)
 
 # CORS 由环境变量控制（backend/src/config.py 的 Settings.cors_mode）：

@@ -7,7 +7,7 @@ import { useTagPieChart, type PieSliceDatum } from '@/composables/useTagPieChart
 import { getSliceColor } from '@/utils/themeColors'
 import { formatPct, formatTons, orderSlicesByChart } from '@/utils/chartSlices'
 import { fmtNumber } from '@/utils/format'
-import type { ChartPieMetric } from '@/composables/useChartApi'
+import type { ChartPieMetric, ChartPieUsageType } from '@/composables/useChartApi'
 
 /**
  * 标签饼图展示卡（S5）
@@ -19,6 +19,8 @@ const props = defineProps<{
   chart: ChartResp
   /** 聚合指标：emission=碳排放（默认）/ cost=成本金额 */
   metric?: ChartPieMetric
+  /** 用量口径：ACTUAL/PLANNED/ALL（默认 ACTUAL，保持既有页面行为） */
+  usageType?: ChartPieUsageType
 }>()
 
 const emit = defineEmits<{
@@ -34,7 +36,8 @@ watch(
 )
 
 const metric = computed<ChartPieMetric>(() => props.metric ?? 'emission')
-const { slices, totalEmission, isLoading } = useChartPieData(chartId, metric)
+const usageType = computed<ChartPieUsageType>(() => props.usageType ?? 'ACTUAL')
+const { slices, totalEmission, isLoading } = useChartPieData(chartId, metric, usageType)
 
 // 按 sortOrder 排序 → 过滤零值 → 上色
 const displayed = computed<PieSliceDatum[]>(() =>
