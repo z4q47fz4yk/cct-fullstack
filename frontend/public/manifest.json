@@ -1,5 +1,5 @@
 {
-  "name": "CCT 施工多目标优化平台",
+  "name": "建筑工程工期-成本-碳排放多目标协同管理平台",
   "short_name": "CCT Optimizer",
   "description": "施工日报数据管理与 NSGA-II 多目标优化系统",
   "start_url": "/",

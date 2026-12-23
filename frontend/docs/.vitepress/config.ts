@@ -6,7 +6,7 @@ import { sites } from '../../site.config'
 // 通过泛型扩展 themeConfig，允许自定义字段 appBase（供主题组件读取应用入口）
 export default defineConfig<DefaultTheme.Config & { appBase?: string }>({
   lang: 'zh-CN',
-  title: 'CCT 施工多目标优化系统',
+  title: '建筑工程工期-成本-碳排放多目标协同管理平台',
   description: '基于 NSGA-II 的施工成本、工期、碳排放多目标优化软件',
   // 部署在应用域名的 /docs/ 子路径下（L1 同源双构建），所有站内 URL 自动加前缀
   base: sites.docs.base,

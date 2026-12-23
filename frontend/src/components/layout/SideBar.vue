@@ -27,28 +27,18 @@ const expandedMenu = computed(() => {
 
 <template>
   <aside class="sidebar" :class="{ 'is-collapsed': collapsed }">
-    <!-- 品牌标识（设计稿内嵌 SVG：CCT 字母 + 建筑轮廓，不依赖外部图片） -->
+    <!-- 品牌标识：统一使用 public/logo.png -->
     <div class="logo">
-      <svg
+      <img
         class="platform-logo"
-        viewBox="0 0 96 96"
-        role="img"
-        aria-label="CCT 施工多目标优化平台"
-      >
-        <rect x="3" y="3" width="90" height="90" rx="18" fill="#12264A" stroke="#285A89" stroke-width="2" />
-        <path
-          d="M22 43V25l17-9 17 9v18M56 43V30l17 8v5M30 28v5m9-9v9m9-5v5"
-          fill="none"
-          stroke="#22D3EE"
-          stroke-width="4"
-          stroke-linejoin="round"
-        />
-        <path d="M17 45h61" stroke="#409EFF" stroke-width="3" />
-        <text x="48" y="76" text-anchor="middle" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="700" letter-spacing="1">CCT</text>
-      </svg>
+        src="/logo.png"
+        alt="建筑工程工期-成本-碳排放多目标协同管理平台"
+        width="36"
+        height="36"
+      />
       <div class="logo-text">
-        <div class="logo-title">CCT 施工多目标优化</div>
-        <div class="logo-sub">工期 · 成本 · 碳排放</div>
+        <div class="logo-title">建筑工程工期-成本-碳排放</div>
+        <div class="logo-sub">多目标协同管理平台</div>
       </div>
     </div>
 
@@ -177,20 +167,23 @@ const expandedMenu = computed(() => {
   height: 36px;
   flex: 0 0 36px;
   display: block;
+  object-fit: contain;
 }
 .logo-text {
   min-width: 0;
 }
+/* 13px × 13 个全角字符 ≈ 169px，加连字符可容纳于 232px 侧栏内容区（184px） */
 .logo-title {
   color: #fff;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.25;
   white-space: nowrap;
+  letter-spacing: -0.02em;
 }
 .logo-sub {
-  font-size: 11px;
-  color: #6b7ca8;
+  font-size: 12px;
+  color: #9fb0d6;
   margin-top: 2px;
   white-space: nowrap;
 }

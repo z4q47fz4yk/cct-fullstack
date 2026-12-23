@@ -13,7 +13,7 @@ const { isInProject } = useProjectContext()
 const { collapsed, toggle } = useSidebarCollapse()
 
 // 面包屑：平台名 / 页面标题（设计稿顶栏）
-const crumbs = computed(() => ['CCT 施工多目标优化平台', String(route.meta.title ?? '')])
+const crumbs = computed(() => ['建筑工程工期-成本-碳排放多目标协同管理平台', String(route.meta.title ?? '')])
 
 // 文档站入口（L2 跨站导航）：指向同源 /docs/ 下的文档站
 const docsUrl = docsHref('/guide/intro')
