@@ -148,6 +148,14 @@ const monthlyCharts = computed(() => {
         symbolSize: 4,
         lineStyle: { width: 2, color: s.color, type: s.key === 'planned' ? ('dashed' as const) : ('solid' as const) },
         itemStyle: { color: s.color },
+        emphasis: {
+          lineStyle: {
+            width: 2,
+            color: s.color,
+            type: s.key === 'planned' ? ('dashed' as const) : ('solid' as const),
+          },
+          itemStyle: { color: s.color },
+        },
         data: rows.map((r) => {
           const v = pick(r[s.key])
           return Math.round(v * 10 ** digits) / 10 ** digits

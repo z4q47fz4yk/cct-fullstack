@@ -93,6 +93,10 @@ const chartOption = computed(() => {
         yAxisIndex: 0,
         lineStyle: { width: 2, color: C.primary },
         itemStyle: { color: C.primary },
+        emphasis: {
+          lineStyle: { width: 2, color: C.primary },
+          itemStyle: { color: C.primary },
+        },
         data: pts.map((p) => Math.round((p.cost / 10000) * 100) / 100),
       },
       {
@@ -103,6 +107,10 @@ const chartOption = computed(() => {
         yAxisIndex: 1,
         lineStyle: { width: 2, color: C.success, type: 'dashed' as const },
         itemStyle: { color: C.success },
+        emphasis: {
+          lineStyle: { width: 2, color: C.success, type: 'dashed' as const },
+          itemStyle: { color: C.success },
+        },
         data: pts.map((p) => Math.round((p.emission / 1000) * 100) / 100),
       },
     ],

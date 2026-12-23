@@ -220,6 +220,10 @@ const cumulativeOption = computed(() => {
     symbolSize: 5,
     lineStyle: { width: 2, color },
     itemStyle: { color },
+    emphasis: {
+      lineStyle: { width: 2, color },
+      itemStyle: { color },
+    },
     areaStyle: { color: withOpacity(color, 0.1) },
     data: rows.map((r) => Math.round(r[key] * 100) / 100),
   })
@@ -320,6 +324,10 @@ const energyOption = computed(() => {
       symbolSize: 5,
       lineStyle: { width: 2, color: colors[kind] },
       itemStyle: { color: colors[kind] },
+      emphasis: {
+        lineStyle: { width: 2, color: colors[kind] },
+        itemStyle: { color: colors[kind] },
+      },
       data: rows.map((r) => Math.round(r[kind] * 100) / 100),
     })),
   }

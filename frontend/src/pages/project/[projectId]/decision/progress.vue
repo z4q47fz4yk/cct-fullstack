@@ -61,6 +61,10 @@ const progressOption = computed(() => {
       symbolSize: 5,
       lineStyle: { width: 2, color: C.blue, type: 'dashed' as const },
       itemStyle: { color: C.blue },
+      emphasis: {
+        lineStyle: { width: 2, color: C.blue, type: 'dashed' as const },
+        itemStyle: { color: C.blue },
+      },
       data: rows.map((r) => Math.round(r.planProgress * 10) / 10),
     },
     ...(hasOptimized
@@ -72,6 +76,10 @@ const progressOption = computed(() => {
             symbolSize: 5,
             lineStyle: { width: 2, color: C.violet },
             itemStyle: { color: C.violet },
+            emphasis: {
+              lineStyle: { width: 2, color: C.violet },
+              itemStyle: { color: C.violet },
+            },
             data: rows.map((r) => Math.round((r.optimizedProgress ?? 0) * 10) / 10),
           },
         ]
@@ -83,6 +91,10 @@ const progressOption = computed(() => {
       symbolSize: 5,
       lineStyle: { width: 2.5, color: C.success },
       itemStyle: { color: C.success },
+      emphasis: {
+        lineStyle: { width: 2.5, color: C.success },
+        itemStyle: { color: C.success },
+      },
       data: rows.map((r) => Math.round(r.actualProgress * 10) / 10),
     },
   ]
