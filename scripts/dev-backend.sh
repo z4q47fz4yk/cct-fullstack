@@ -12,4 +12,4 @@ if [ ! -x .venv/bin/fastapi ]; then
   exit 1
 fi
 source .venv/bin/activate
-exec fastapi dev src/app.py --port "${BACKEND_PORT:-8000}"
+exec fastapi dev src/app.py --host "${BACKEND_HOST:-127.0.0.1}" --port "${BACKEND_PORT:-8000}"

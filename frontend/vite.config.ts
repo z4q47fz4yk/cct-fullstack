@@ -16,9 +16,15 @@ export default defineConfig(({ mode }) => {
   const frontendPort = Number(env.FRONTEND_PORT ?? 5173)
   const docsPort = Number(env.DOCS_PORT ?? 5174)
   const backendPort = Number(env.BACKEND_PORT ?? 8000)
+  // 后端主机：缺省与本机同址。后端绑定到具体地址（非 127.0.0.1）时，
+  // 反代目标必须跟着改，否则 /api 会连到未监听的 localhost。
+  const backendHost = env.BACKEND_HOST || 'localhost'
   // dev server 绑定地址：缺省仅本机（vite 默认 localhost）；置 VITE_DEV_HOST=true
   // 才监听所有网卡，供局域网/手机调试（终端会多打一行 Network:）。
-  const devHost = env.VITE_DEV_HOST === 'true'
+  // 也可以直接写具体地址（如 10.126.126.13），只监听该网卡。
+  const rawDevHost = env.VITE_DEV_HOST ?? ''
+  const devHost =
+    rawDevHost === 'true' ? true : rawDevHost === '' || rawDevHost === 'false' ? false : rawDevHost
 
   return {
     staged: {
@@ -112,13 +118,24 @@ export default defineConfig(({ mode }) => {
         // 后端路由本身不带 /api 前缀（OpenAPI 契约不变），此处剥离后转发——
         // 与部署环境 nginx `location /api { proxy_pass http://backend:8000/; }` 同构。
         '/api': {
-          target: `http://localhost:${backendPort}`,
+          target: `http://${backendHost}:${backendPort}`,
           changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api/, ''),
         },
         // L1 同源双构建：/docs/ 代理到 VitePress dev server（见 scripts/dev-docs.sh）
         '/docs': `http://localhost:${docsPort}`,
       },
+    },
+    preview: {
+      // 构建产物预览服务器（nginx 反代的目标）：端口缺省 4173，
+      // 与 dev 共用 VITE_DEV_HOST 决定的监听地址。
+      port: Number(env.FRONTEND_PREVIEW_PORT ?? 4173),
+      strictPort: true,
+      host: devHost,
+      // nginx 反代时上游 Host 头是 upstream 名（如 cct_frontend）或外部域名，
+      // Vite 默认只放行 localhost 与 IP；此处放开，避免 403 Blocked request。
+      // 服务仅监听内网地址，风险可控。
+      allowedHosts: true,
     },
     test: {
       // Vitest v4 compatibility: preserve mock call history.
