@@ -68,6 +68,32 @@ const solutions = computed<OptimizeSolution[]>(() => solutionsQuery.state.value?
 
 const selectedSolutionId = ref<number | null>(null)
 
+function modeCount(sol: OptimizeSolution) {
+  const strategies = sol.strategies ?? []
+  let accelerated = 0
+  let lowCarbon = 0
+  for (const st of strategies) {
+    const mode = Number(st.mode)
+    if (mode === 1 || mode === 3) accelerated += 1
+    if (mode === 2 || mode === 3) lowCarbon += 1
+  }
+  return { accelerated, lowCarbon, total: strategies.length }
+}
+
+const solutionStats = computed(() => {
+  const sols = solutions.value
+  if (sols.length === 0) return null
+  const minmax = (pick: (s: OptimizeSolution) => number) => {
+    const vals = sols.map(pick)
+    return { min: Math.min(...vals), max: Math.max(...vals) }
+  }
+  return {
+    duration: minmax((s) => s.duration),
+    cost: minmax((s) => s.cost),
+    emission: minmax((s) => s.emission),
+  }
+})
+
 const best = computed(() => {
   const sols = solutions.value
   if (sols.length === 0) return null
@@ -97,6 +123,10 @@ const { months, isLoading: monthsLoading } = useDecisionMonthlyCompare({
   runId: () => latestRunId.value,
   solutionId: () => best.value?.comprehensive.id ?? null,
 })
+
+const hasActualUsage = computed(() =>
+  months.value.some((m) => m.actual.emission > 0 || m.actual.cost > 0),
+)
 
 const C = getThemeColors()
 const monthlyCharts = computed(() => {
@@ -135,13 +165,14 @@ const monthlyCharts = computed(() => {
     pick: (v: { emission: number; cost: number; progress: number }) => number,
     fmt: (v: number) => string,
     digits: number,
+    includeActual = true,
   ) => ({
     title,
     unit,
     option: {
       ...base,
       tooltip: { ...base.tooltip, valueFormatter: (v: number) => fmt(v) },
-      series: seriesSpec.map((s) => ({
+      series: seriesSpec.filter((s) => includeActual || s.key !== 'actual').map((s) => ({
         name: s.name,
         type: 'line' as const,
         smooth: true,
@@ -170,6 +201,7 @@ const monthlyCharts = computed(() => {
       (v) => v.emission / 1000,
       (v) => `${fmtNumber(v, 2)} tCO₂e`,
       2,
+      hasActualUsage.value,
     ),
     build(
       '月度成本对比',
@@ -177,6 +209,7 @@ const monthlyCharts = computed(() => {
       (v) => v.cost / 10000,
       (v) => `${fmtNumber(v, 2)} 万元`,
       1,
+      hasActualUsage.value,
     ),
     build(
       '月度累计进度对比',
@@ -209,10 +242,17 @@ const monthlyCharts = computed(() => {
       <!-- 最优方案展示 -->
       <section class="panel p-4">
         <div class="flex items-center justify-between gap-3 flex-wrap mb-3">
-          <h2 class="section-title">碳排放最优 / 成本最优 / 工期最优结果展示</h2>
-          <span v-if="latestRunId" class="text-[11px] font-mono text-fg-subtle">
-            最新运行 #{{ latestRunId.slice(0, 8) }} · 解集 {{ solutions.length }} 个
-          </span>
+          <h2 class="section-title !mb-0">碳排放最优 / 成本最优 / 工期最优结果展示</h2>
+          <div class="flex items-center gap-3 flex-wrap text-[11px] text-fg-subtle">
+            <span v-if="solutionStats">
+              工期 {{ fmtNumber(solutionStats.duration.min, 0) }}–{{ fmtNumber(solutionStats.duration.max, 0) }} 天 ·
+              成本 {{ fmtNumber(solutionStats.cost.min / 10000, 0) }}–{{ fmtNumber(solutionStats.cost.max / 10000, 0) }} 万元 ·
+              碳排 {{ fmtNumber(solutionStats.emission.min / 1000, 0) }}–{{ fmtNumber(solutionStats.emission.max / 1000, 0) }} t
+            </span>
+            <span v-if="latestRunId" class="font-mono">
+              #{{ latestRunId.slice(0, 8) }} · 解集 {{ solutions.length }} 个
+            </span>
+          </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <div
@@ -251,6 +291,13 @@ const monthlyCharts = computed(() => {
                 <span class="text-fg-muted">峰值人数</span>
                 <span class="font-num">{{ fmtNumber(card.sol.peakPersonnel, 0) }} 人</span>
               </div>
+              <div
+                v-if="modeCount(card.sol).total > 0"
+                class="flex justify-between pt-1 mt-1 border-t border-base-content/10 text-[11px] text-fg-subtle"
+              >
+                <span>加速 {{ modeCount(card.sol).accelerated }} 项</span>
+                <span>低碳 {{ modeCount(card.sol).lowCarbon }} 项</span>
+              </div>
             </div>
           </div>
         </div>
@@ -260,9 +307,14 @@ const monthlyCharts = computed(() => {
       <section class="panel p-4 flex flex-col gap-3">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <h2 class="section-title">综合最优成果与计划进度、实际进度月度对比</h2>
-          <span v-if="best" class="text-[11px] font-mono text-fg-subtle">
-            综合最优方案 #{{ best.comprehensive.id }}（不分楼栋，只看工序）
-          </span>
+          <div class="flex items-center gap-3 flex-wrap">
+            <span v-if="!hasActualUsage" class="text-[11px] text-fg-subtle">
+              暂无实际用量，碳排/成本仅显示综合最优与计划
+            </span>
+            <span v-if="best" class="text-[11px] font-mono text-fg-subtle">
+              综合最优方案 #{{ best.comprehensive.id }}（不分楼栋，只看工序）
+            </span>
+          </div>
         </div>
         <div v-if="monthsLoading && months.length === 0" class="skeleton h-56 rounded-lg" />
         <ChartEmptyState v-else-if="monthlyCharts.length === 0" icon="bar_chart" title="暂无月度对比数据" />

@@ -193,4 +193,23 @@ export function usePlanApi() {
   }
 }
 
+
+
+/** 仅读取低碳措施列表（不触发计划基线查询，避免无基线项目弹出 404 提示）。 */
+export function useMeasures() {
+  const { currentProjectId } = useProjectContext()
+  const measuresQuery = useQuery(() => ({
+    ...listMeasuresQuery({
+      path: { project_id: currentProjectId.value! },
+      query: { page: 1, per_page: FETCH_ALL_PAGE_SIZE },
+    }),
+    enabled: !!currentProjectId.value,
+  }))
+  const measures = computed(() => measuresQuery.state.value?.data?.items ?? [])
+  const isLoadingMeasures = computed(
+    () => measuresQuery.asyncStatus.value === 'loading',
+  )
+  return { measures, isLoadingMeasures, refreshMeasures: measuresQuery.refresh }
+}
+
 export type { PlanEstimateRequest, MeasureCreate, MeasureUpdate }

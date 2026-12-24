@@ -2,29 +2,22 @@
 /**
  * 决策工具 · 成本管理展示看板
  *
- * 展示：项目基本信息、项目成本构成饼状图（按楼栋、按工序、按材料、按运输）、
- * 随着碳汇价格 / 资金利率 / 运营管理费率增加的多目标方案选择结果。
+ * 12 栅格组织：成本 KPI → 楼栋/工序/材料构成 → 三项敏感性并排。
+ * 清单口径下成本落在清单项资源上，阶段占比不强行拆分，避免单项 100% 的空饼图。
  */
 import { computed, ref } from 'vue'
-import VChart from 'vue-echarts'
-import { use } from 'echarts/core'
-import { PieChart } from 'echarts/charts'
-import { LegendComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
 import PageHead from '@/components/common/PageHead.vue'
 import SegmentControl, { type SegmentOption } from '@/components/common/SegmentControl.vue'
+import StatCard from '@/components/common/StatCard.vue'
 import ChartEmptyState from '@/components/common/ChartEmptyState.vue'
-import TagPieChartCard from '@/components/chart/TagPieChartCard.vue'
 import DecisionProjectInfo from '@/components/decision/DecisionProjectInfo.vue'
+import DonutBreakdown from '@/components/decision/DonutBreakdown.vue'
+import HorizontalBars from '@/components/decision/HorizontalBars.vue'
 import SensitivityChart from '@/components/decision/SensitivityChart.vue'
 import { useDecisionCostComposition, type DecisionScope } from '@/composables/useDecisionApi'
-import { useChartApi } from '@/composables/useChartApi'
-import { SENSITIVITY_TITLE } from '@/utils/decision'
+import { useProjectApi } from '@/composables/useProjectApi'
 import { fmtNumber } from '@/utils/format'
-import { getSliceColor, getThemeColors, withOpacity } from '@/utils/themeColors'
 import type { DecisionSliceItem } from '@/client/types.gen'
-
-use([PieChart, TooltipComponent, LegendComponent, CanvasRenderer])
 
 definePage({
   meta: {
@@ -44,105 +37,192 @@ const scopeOptions: SegmentOption<DecisionScope>[] = [
 ]
 
 const { data, isLoading, error } = useDecisionCostComposition(scope)
-const { charts } = useChartApi()
-const costStageChart = computed(
-  () => charts.value.find((c) => c.name.includes('成本阶段占比')) ?? null,
+const { project } = useProjectApi()
+
+const totalCost = computed(() =>
+  (data.value?.byBuilding ?? []).reduce((sum, i) => sum + i.value, 0),
+)
+const buildingArea = computed(() => {
+  const p = project.value
+  if (!p) return 0
+  if ((p.building_area ?? 0) > 0) return p.building_area ?? 0
+  return (p.aboveground_building_area ?? 0) + (p.underground_building_area ?? 0)
+})
+const unitCost = computed(() =>
+  buildingArea.value > 0 && totalCost.value > 0 ? totalCost.value / buildingArea.value : null,
 )
 
-function topItems(items: DecisionSliceItem[] | undefined, limit = 8): DecisionSliceItem[] {
-  const rows = [...(items ?? [])].filter((i) => i.value > 0).sort((a, b) => b.value - a.value)
-  if (rows.length <= limit) return rows
-  const top = rows.slice(0, limit)
-  const rest = rows.slice(limit).reduce((s, i) => s + i.value, 0)
-  if (rest > 0) top.push({ name: '其他', value: rest })
-  return top
+function topOf(items: DecisionSliceItem[] | undefined): DecisionSliceItem | null {
+  const rows = (items ?? []).filter((i) => i.value > 0).sort((a, b) => b.value - a.value)
+  return rows[0] ?? null
 }
+const topBuilding = computed(() => topOf(data.value?.byBuilding))
+const topProcess = computed(() => topOf(data.value?.byProcess))
 
-function costPieOption(items: DecisionSliceItem[]) {
-  const C = getThemeColors()
-  return {
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'item' as const,
-      backgroundColor: withOpacity(C.surfaceDeep, 0.95),
-      borderColor: withOpacity(C.primary, 0.3),
-      textStyle: { color: C.baseContent },
-      formatter: (p: { name: string; value: number; percent: number }) =>
-        `${p.name}<br/>${fmtNumber(p.value / 10000, 2)} 万元 · ${p.percent}%`,
-    },
-    legend: {
-      type: 'scroll' as const,
-      bottom: 0,
-      textStyle: { fontSize: 10, color: withOpacity(C.baseContent, 0.7) },
-      pageTextStyle: { color: withOpacity(C.baseContent, 0.7) },
-    },
-    series: [
-      {
-        type: 'pie' as const,
-        radius: ['36%', '62%'],
-        center: ['50%', '44%'],
-        avoidLabelOverlap: true,
-        label: { show: false },
-        data: items.map((d, i) => ({
-          name: d.name,
-          value: Math.round(d.value),
-          itemStyle: { color: getSliceColor(i) },
-        })),
-      },
-    ],
-  }
-}
+const materialItems = computed(() => data.value?.byMaterial ?? [])
+const transportItems = computed(() => data.value?.byTransport ?? [])
+const hasTransport = computed(() => transportItems.value.some((i) => i.value > 0))
+const compositionClass = computed(() =>
+  hasTransport.value
+    ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch'
+    : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch',
+)
 
-const panels = computed(() => [
-  { key: 'byBuilding', title: '按楼栋', items: topItems(data.value?.byBuilding, 10) },
-  { key: 'byProcess', title: '按工序', items: topItems(data.value?.byProcess, 10) },
-  { key: 'byMaterial', title: '按材料', items: topItems(data.value?.byMaterial, 10) },
-  { key: 'byTransport', title: '按运输', items: topItems(data.value?.byTransport, 10) },
-])
+const sensitivityDescription =
+  '等权综合评分选方案；参数折算入成本后重选，碳排放与工期取方案原值'
 </script>
 
 <template>
   <div class="h-full flex flex-col gap-4 overflow-y-auto">
     <PageHead
       title="成本管理展示看板"
-      subtitle="项目基本信息 · 成本构成饼状图 · 碳汇价格 / 资金利率 / 运营管理费率敏感性"
+      subtitle="成本构成（楼栋 / 工序 / 材料）· 碳汇价格 / 资金利率 / 运营管理费率敏感性"
     >
       <SegmentControl v-model="scope" :options="scopeOptions" size="sm" />
     </PageHead>
 
     <DecisionProjectInfo />
 
-    <div v-if="costStageChart" class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-      <TagPieChartCard :chart="costStageChart" metric="cost" :usage-type="scope" />
+    <div class="stat-row">
+      <StatCard
+        label="项目总成本"
+        :value="isLoading && !data ? '—' : fmtNumber(totalCost / 10000, 2)"
+        unit="万元"
+        icon="account_balance_wallet"
+        color="primary"
+        size="sm"
+      />
+      <StatCard
+        label="单位建筑面积成本"
+        :value="unitCost == null ? '—' : fmtNumber(unitCost, 1)"
+        :unit="unitCost == null ? '' : '元/m²'"
+        icon="square_foot"
+        color="info"
+        size="sm"
+      />
+      <StatCard
+        label="成本最高楼栋"
+        :value="topBuilding?.name ?? '—'"
+        icon="apartment"
+        color="warning"
+        size="sm"
+      >
+        {{ topBuilding ? `${fmtNumber(topBuilding.value / 10000, 0)} 万元` : '' }}
+      </StatCard>
+      <StatCard
+        label="成本最高工序"
+        :value="topProcess?.name ?? '—'"
+        icon="layers"
+        color="success"
+        size="sm"
+      >
+        {{ topProcess ? `${fmtNumber(topProcess.value / 10000, 0)} 万元` : '' }}
+      </StatCard>
     </div>
 
     <div v-if="isLoading && !data" class="skeleton h-64 rounded-lg" />
     <div v-else-if="error && !data" class="panel p-6 text-center text-sm text-error">
       成本构成加载失败
     </div>
-    <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-      <section v-for="panel in panels" :key="panel.key" class="panel p-4 flex flex-col gap-3">
-        <h2 class="section-title">成本构成饼状图 · {{ panel.title }}</h2>
-        <div v-if="panel.items.length > 0" class="h-64">
-          <VChart :option="costPieOption(panel.items)" autoresize class="w-full h-full" />
-        </div>
-        <ChartEmptyState
-          v-else
-          icon="pie_chart"
-          :title="`暂无${panel.title}成本数据`"
-          description="该口径下相关资源单价为 0 或无用量"
-        />
-      </section>
-    </div>
+    <template v-else>
+      <div :class="compositionClass">
+        <section class="panel p-4 flex flex-col gap-3 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="section-title !mb-0">成本构成 · 按楼栋</h2>
+            <span class="text-[11px] text-fg-subtle">清单口径</span>
+          </div>
+          <div v-if="(data?.byBuilding?.length ?? 0) > 0" class="flex-1 flex items-center">
+            <DonutBreakdown
+              :items="data?.byBuilding ?? []"
+              format="wan"
+              :max-items="7"
+              orientation="vertical"
+              class="w-full"
+            />
+          </div>
+          <ChartEmptyState v-else icon="pie_chart" title="暂无楼栋成本数据" />
+        </section>
 
-    <div class="flex flex-col gap-4">
-      <SensitivityChart
-        v-for="kind in (['carbon_price', 'irr', 'management_rate'] as const)"
-        :key="kind"
-        :kind="kind"
-        :title="SENSITIVITY_TITLE[kind] ?? '敏感性分析'"
-        description="按工期、成本、碳排放等权归一化综合评分选出方案：碳价折算入成本，利率重算现值成本，运营管理费率重算管理费现值"
-      />
-    </div>
+        <section class="panel p-4 flex flex-col gap-3 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="section-title !mb-0">成本构成 · 按工序</h2>
+            <span class="text-[11px] text-fg-subtle">{{ data?.byProcess?.length ?? 0 }} 类</span>
+          </div>
+          <div v-if="(data?.byProcess?.length ?? 0) > 0" class="flex-1 flex items-center">
+            <DonutBreakdown
+              :items="data?.byProcess ?? []"
+              format="wan"
+              :max-items="7"
+              orientation="vertical"
+              class="w-full"
+            />
+          </div>
+          <ChartEmptyState v-else icon="pie_chart" title="暂无工序成本数据" />
+        </section>
+
+        <section class="panel p-4 flex flex-col gap-3 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="section-title !mb-0">成本构成 · 按材料</h2>
+            <span class="text-[11px] text-fg-subtle">Top 10</span>
+          </div>
+          <div v-if="materialItems.length > 0" class="flex-1">
+            <HorizontalBars
+              :items="materialItems"
+              format="wan"
+              :max-items="10"
+              :height="280"
+              :label-width="136"
+            />
+          </div>
+          <ChartEmptyState
+            v-else
+            icon="inventory_2"
+            title="暂无材料成本数据"
+            description="清单综合单价对应的材料资源为空"
+          />
+        </section>
+
+        <section v-if="hasTransport" class="panel p-4 flex flex-col gap-3 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="section-title !mb-0">成本构成 · 按运输</h2>
+            <span class="text-[11px] text-fg-subtle">Top 10</span>
+          </div>
+          <div class="flex-1">
+            <HorizontalBars
+              :items="transportItems"
+              format="wan"
+              :max-items="10"
+              :height="280"
+              :label-width="136"
+            />
+          </div>
+        </section>
+      </div>
+
+      <p class="text-[11px] text-fg-subtle -mt-1">
+        成本口径为清单综合单价（含主材、损耗、辅材、人工、机械、管理费及利润）；运输成本未单列时，运输质量与排放见碳排放看板。
+      </p>
+
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch">
+        <SensitivityChart
+          kind="carbon_price"
+          title="碳汇价格敏感性"
+          :description="sensitivityDescription"
+          compact
+        />
+        <SensitivityChart
+          kind="irr"
+          title="资金利率敏感性"
+          :description="sensitivityDescription"
+          compact
+        />
+        <SensitivityChart
+          kind="management_rate"
+          title="运营管理费率敏感性"
+          :description="sensitivityDescription"
+          compact
+        />
+      </div>
+    </template>
   </div>
 </template>

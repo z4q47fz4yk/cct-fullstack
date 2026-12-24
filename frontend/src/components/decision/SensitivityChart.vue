@@ -24,6 +24,8 @@ const props = defineProps<{
   title: string
   description?: string
   runId?: string | null
+  /** 紧凑模式：用于成本看板三列并排，缩短图表与表格高度 */
+  compact?: boolean
 }>()
 
 const { data, points, isLoading, error } = useDecisionSensitivity(
@@ -32,14 +34,18 @@ const { data, points, isLoading, error } = useDecisionSensitivity(
 )
 
 const labels = computed(() => points.value.map((p) => fmtSensitivityValue(props.kind, p.value)))
+const baseline = computed(() => data.value?.baselineValue ?? null)
 
 const chartOption = computed(() => {
   const C = getThemeColors()
   const pts = points.value
   if (pts.length === 0) return {}
+  const compact = props.compact === true
   return {
     backgroundColor: 'transparent',
-    grid: { left: 64, right: 64, top: 40, bottom: 32 },
+    grid: compact
+      ? { left: 48, right: 44, top: 34, bottom: 42 }
+      : { left: 64, right: 64, top: 40, bottom: 32 },
     tooltip: {
       trigger: 'axis' as const,
       backgroundColor: withOpacity(C.surfaceDeep, 0.95),
@@ -60,27 +66,34 @@ const chartOption = computed(() => {
     },
     legend: {
       top: 0,
-      textStyle: { color: withOpacity(C.baseContent, 0.75), fontSize: 11 },
+      itemWidth: 10,
+      itemHeight: 8,
+      textStyle: { color: withOpacity(C.baseContent, 0.75), fontSize: compact ? 10 : 11 },
     },
     xAxis: {
       type: 'category' as const,
       data: labels.value,
-      axisLabel: { color: withOpacity(C.baseContent, 0.65), fontSize: 11 },
+      axisLabel: {
+        color: withOpacity(C.baseContent, 0.65),
+        fontSize: compact ? 9 : 11,
+        interval: 0,
+        rotate: compact ? 35 : 0,
+      },
       axisLine: { lineStyle: { color: withOpacity(C.label, 0.3) } },
     },
     yAxis: [
       {
         type: 'value' as const,
         name: '万元',
-        nameTextStyle: { color: withOpacity(C.baseContent, 0.55) },
-        axisLabel: { color: withOpacity(C.baseContent, 0.65) },
+        nameTextStyle: { color: withOpacity(C.baseContent, 0.55), fontSize: compact ? 10 : 12 },
+        axisLabel: { color: withOpacity(C.baseContent, 0.65), fontSize: compact ? 9 : 11 },
         splitLine: { lineStyle: { color: withOpacity(C.label, 0.15) } },
       },
       {
         type: 'value' as const,
         name: 'tCO₂e',
-        nameTextStyle: { color: withOpacity(C.baseContent, 0.55) },
-        axisLabel: { color: withOpacity(C.baseContent, 0.65) },
+        nameTextStyle: { color: withOpacity(C.baseContent, 0.55), fontSize: compact ? 10 : 12 },
+        axisLabel: { color: withOpacity(C.baseContent, 0.65), fontSize: compact ? 9 : 11 },
         splitLine: { show: false },
       },
     ],
@@ -119,11 +132,11 @@ const chartOption = computed(() => {
 </script>
 
 <template>
-  <section class="panel p-4 flex flex-col gap-3">
+  <section class="panel p-4 flex flex-col gap-3 h-full">
     <div class="flex items-start justify-between gap-3 flex-wrap">
       <div class="min-w-0">
         <h3 class="text-sm font-semibold text-base-content">{{ title }}</h3>
-        <p v-if="description" class="text-[11px] text-fg-subtle mt-1">{{ description }}</p>
+        <p v-if="description" class="text-[11px] text-fg-subtle mt-1 leading-4">{{ description }}</p>
       </div>
       <span v-if="data?.runId" class="text-[11px] font-mono text-fg-subtle">
         基准 {{ fmtSensitivityValue(kind, data.baselineValue) }} · Run #{{ data.runId.slice(0, 8) }}
@@ -143,10 +156,29 @@ const chartOption = computed(() => {
       description="请先在「优化结果」页完成一次优化运行"
     />
     <template v-else>
-      <div class="h-64">
+      <div :class="compact ? 'h-52' : 'h-64'">
         <VChart :option="chartOption" autoresize class="w-full h-full" />
       </div>
-      <div class="overflow-x-auto max-h-56">
+      <div v-if="compact" class="overflow-y-auto max-h-44 divide-y divide-base-content/5">
+        <div
+          v-for="p in points"
+          :key="p.value"
+          class="flex items-center gap-2 py-1 text-[10px] leading-4"
+          :class="baseline != null && Math.abs(p.value - baseline) < 1e-12 ? 'bg-primary/5 px-1' : 'px-1'"
+        >
+          <span class="font-num text-fg-muted w-16 shrink-0 whitespace-nowrap">
+            {{ fmtSensitivityValue(kind, p.value) }}
+          </span>
+          <span class="font-mono shrink-0">#{{ p.solutionId }}</span>
+          <span class="font-num ml-auto whitespace-nowrap">
+            {{ fmtNumber(p.cost / 10000, 1) }} 万元
+          </span>
+          <span class="font-num text-fg-subtle whitespace-nowrap">
+            {{ fmtNumber(p.emission / 1000, 1) }} t · {{ fmtNumber(p.duration, 0) }} 天
+          </span>
+        </div>
+      </div>
+      <div v-else class="overflow-x-auto max-h-56">
         <table class="table table-sm">
           <thead>
             <tr>
@@ -158,7 +190,11 @@ const chartOption = computed(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="p in points" :key="p.value">
+            <tr
+              v-for="p in points"
+              :key="p.value"
+              :class="baseline != null && Math.abs(p.value - baseline) < 1e-12 ? 'bg-primary/5' : ''"
+            >
               <td class="font-num">{{ fmtSensitivityValue(kind, p.value) }}</td>
               <td class="font-mono">#{{ p.solutionId }}</td>
               <td class="table-num">{{ fmtNumber(p.cost / 10000, 2) }}</td>

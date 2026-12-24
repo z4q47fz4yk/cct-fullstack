@@ -19,7 +19,7 @@ import {
   type DecisionScope,
 } from '@/composables/useDecisionApi'
 import { fmtNumber } from '@/utils/format'
-import { getSliceColor, withOpacity } from '@/utils/themeColors'
+import { getSliceColor, getThemeColors, withOpacity } from '@/utils/themeColors'
 import type { DecisionIndicatorRow } from '@/client/types.gen'
 
 use([RadarChart, TooltipComponent, LegendComponent, CanvasRenderer])
@@ -55,8 +55,24 @@ function metricValue(row: DecisionIndicatorRow, key: MetricKey): number | null {
   return v ?? null
 }
 
+const sortedItems = computed(() => {
+  const rows = [...items.value]
+  const currentRows = rows.filter((r) => r.isCurrent)
+  const others = rows
+    .filter((r) => !r.isCurrent)
+    .sort((a, b) => b.totalEmission - a.totalEmission)
+  return [...currentRows, ...others]
+})
+
+const RADAR_LABEL: Record<MetricKey, string> = {
+  totalEmission: '总排放',
+  emissionPerArea: '单位面积',
+  emissionPerLabor: '单位人员',
+  emissionPerCost: '单位成本',
+}
+
 const radarOption = computed(() => {
-  const rows = items.value
+  const rows = sortedItems.value
   if (rows.length === 0) return {}
   const maxOf = (key: MetricKey) => {
     const vals = rows
@@ -84,15 +100,16 @@ const radarOption = computed(() => {
       top: 'middle',
       itemWidth: 10,
       itemHeight: 8,
+      itemGap: 6,
       textStyle: { fontSize: 11 },
       formatter: (name: string) => (name.length > 12 ? `${name.slice(0, 11)}…` : name),
     },
     radar: {
-      radius: '62%',
+      radius: '66%',
       center: ['42%', '52%'],
-      indicator: METRICS.map((m) => ({ name: m.label, max: maxOf(m.key) })),
+      indicator: METRICS.map((m) => ({ name: RADAR_LABEL[m.key], max: maxOf(m.key) })),
       splitNumber: 4,
-      axisName: { fontSize: 11 },
+      axisName: { fontSize: 11, color: getThemeColors().baseContent },
       splitLine: { lineStyle: { opacity: 0.25 } },
       axisLine: { lineStyle: { opacity: 0.25 } },
     },
@@ -177,13 +194,13 @@ const radarOption = computed(() => {
         />
       </div>
 
-      <div v-if="items.length > 0" class="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-        <div class="h-72">
+      <div v-if="items.length > 0" class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <div class="xl:col-span-5 h-80">
           <VChart :option="radarOption" autoresize class="w-full h-full" />
         </div>
-        <div class="overflow-x-auto max-h-72">
+        <div class="xl:col-span-7 overflow-x-auto max-h-80">
           <table class="table table-sm">
-            <thead>
+            <thead class="sticky top-0 bg-base-100">
               <tr>
                 <th>项目</th>
                 <th class="table-num">总碳排放（t）</th>
@@ -194,7 +211,7 @@ const radarOption = computed(() => {
             </thead>
             <tbody>
               <tr
-                v-for="row in items"
+                v-for="row in sortedItems"
                 :key="row.projectId"
                 :class="row.isCurrent ? 'bg-primary/5' : ''"
               >

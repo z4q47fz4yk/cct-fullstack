@@ -4,8 +4,9 @@
 跨表聚合计算：
 
 - 指标口径：用量 × 有效单价 / 有效碳因子（周转配置折减与月度报表一致）；
-- 用量口径：``ACTUAL`` / ``PLANNED`` / ``ALL``（默认 ALL，混合口径项目两类
-  用量分别来自实际清单与计划模型，合计即项目全景）；
+- 用量口径：``ACTUAL`` / ``PLANNED`` / ``ALL``（默认 ALL；同一任务同一资源
+  优先取 ACTUAL，缺失时回退 PLANNED，避免实际与计划同时存在时重复累计，
+  阶段拆分口径下自然得到并集）；
 - 楼栋归属：优先取任务关联楼栋（building_id → building.name），未关联时
   取任务名称的空格前缀（如「1#访客中心」），S 系列前缀归入「场地及室外工程」；
 - 机械能源类型：按资源名称关键字归类电动 / 燃油 / 其他（见 ``classify_machinery``）；
@@ -199,23 +200,65 @@ async def _load_building_names(
 async def _load_scope_rows(
     session: AsyncSession, project_id: int, scope: str
 ) -> list[tuple[int, int, float]]:
-    """按 (task_id, resource_id) 聚合的用量行，按口径过滤。"""
-    stmt = select(
-        TaskResourceUsage.task_id,
-        TaskResourceUsage.resource_id,
-        func.sum(TaskResourceUsage.quantity).label("total"),
-    ).where(TaskResourceUsage.project_id == project_id)
+    """按 (task_id, resource_id) 聚合的用量行，按口径过滤。
+
+    ``ALL`` 不是简单的 ACTUAL + PLANNED 相加：同一工序同一资源如果同时有
+    实际与计划用量，二者表示同一消耗的计划值与实际值，相加会重复计算。
+    这里按 (task_id, resource_id) 优先取 ACTUAL，缺失时才回退 PLANNED；
+    项目按阶段拆分口径（如材料为实际、人工机械为计划）时自然得到并集。
+    """
     if scope in ("ACTUAL", "PLANNED"):
-        stmt = stmt.where(TaskResourceUsage.usage_type == UsageType(scope))
-    stmt = stmt.group_by(
-        col(TaskResourceUsage.task_id), col(TaskResourceUsage.resource_id)
+        stmt = (
+            select(
+                TaskResourceUsage.task_id,
+                TaskResourceUsage.resource_id,
+                func.sum(TaskResourceUsage.quantity).label("total"),
+            )
+            .where(TaskResourceUsage.project_id == project_id)
+            .where(TaskResourceUsage.usage_type == UsageType(scope))
+            .group_by(
+                col(TaskResourceUsage.task_id), col(TaskResourceUsage.resource_id)
+            )
+        )
+        rows = (await session.exec(stmt)).all()
+        return [
+            (int(r[0]), int(r[1]), float(r[2]))
+            for r in rows
+            if r[0] is not None and r[1] is not None
+        ]
+
+    stmt = (
+        select(
+            TaskResourceUsage.task_id,
+            TaskResourceUsage.resource_id,
+            TaskResourceUsage.usage_type,
+            func.sum(TaskResourceUsage.quantity).label("total"),
+        )
+        .where(TaskResourceUsage.project_id == project_id)
+        .group_by(
+            col(TaskResourceUsage.task_id),
+            col(TaskResourceUsage.resource_id),
+            col(TaskResourceUsage.usage_type),
+        )
     )
     rows = (await session.exec(stmt)).all()
-    return [
-        (int(r[0]), int(r[1]), float(r[2]))
-        for r in rows
-        if r[0] is not None and r[1] is not None
-    ]
+    combined: dict[tuple[int, int], float] = {}
+    actual: dict[tuple[int, int], float] = {}
+    planned: dict[tuple[int, int], float] = {}
+    for r in rows:
+        if r[0] is None or r[1] is None:
+            continue
+        key = (int(r[0]), int(r[1]))
+        usage_type = str(getattr(r[2], "value", r[2]))
+        if usage_type == "ACTUAL":
+            actual[key] = float(r[3])
+        else:
+            planned[key] = float(r[3])
+    for key, value in planned.items():
+        combined[key] = value
+    for key, value in actual.items():
+        combined[key] = value
+    return [(tid, rid, qty) for (tid, rid), qty in combined.items()]
 
 
 async def _load_project_maps(
