@@ -13730,7 +13730,7 @@
           "value": {
             "type": "number",
             "title": "Value",
-            "description": "参数取值（碳价元/t / 利率小数 / 管理费率小数）"
+            "description": "参数取值（碳价元/t / 利率小数 / 年化管理费率小数）"
           },
           "solutionId": {
             "type": "integer",
@@ -13769,7 +13769,7 @@
           "kind": {
             "type": "string",
             "title": "Kind",
-            "description": "参数类型：carbon_price/irr/management_rate"
+            "description": "参数类型：carbon_price/irr/management_rate（年化）"
           },
           "runId": {
             "anyOf": [

@@ -36,11 +36,11 @@ export function energyKindOf(name: string, bucket?: string | null): EnergyKind |
 export function fmtSensitivityValue(kind: string, value: number): string {
   if (kind === 'carbon_price') return `${fmtNumber(value, 0)} 元/t`
   if (kind === 'irr') return `${fmtNumber(value * 100, 1)}%`
-  return `${fmtNumber(value * 100, 4)}%`
+  return `${fmtNumber(value * 100, 2)}%`
 }
 
 export const SENSITIVITY_TITLE: Record<string, string> = {
   carbon_price: '随着碳汇价格的增加，多目标方案选择结果',
   irr: '随着资金利率的增加，多目标方案选择结果',
-  management_rate: '随着运营管理费率的增加，多目标方案选择结果',
+  management_rate: '随着年化运营管理费率的增加，多目标方案选择结果',
 }

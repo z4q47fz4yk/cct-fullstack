@@ -71,7 +71,7 @@ from src.utils.nsga2_optimizer import (
     get_adjusted_durations_vectorized,
     get_mode_factors_vectorized,
 )
-from src.utils.optimization_model import DAILY_MANAGEMENT_RATE
+from src.utils.optimization_model import ANNUAL_MANAGEMENT_RATE, DAILY_MANAGEMENT_RATE
 from src.utils.plan_scheduler import schedule_plan
 from src.utils.query import project_filter
 
@@ -142,16 +142,17 @@ _IRR_TICKS = (
     0.80,
     1.00,
 )
+# 运营管理费率按年化百分比扫描；内部除以 365 折算为每日费率
 _MANAGEMENT_RATE_TICKS = (
     0.0,
-    0.00005,
-    0.00010,
-    0.00018,
-    0.00030,
-    0.00050,
-    0.00100,
-    0.00200,
-    0.00300,
+    0.02,
+    0.04,
+    ANNUAL_MANAGEMENT_RATE,
+    0.08,
+    0.10,
+    0.12,
+    0.15,
+    0.20,
 )
 
 
@@ -906,7 +907,7 @@ async def compute_sensitivity(
     baseline = {
         "carbon_price": 0.0,
         "irr": 0.05,
-        "management_rate": DAILY_MANAGEMENT_RATE,
+        "management_rate": ANNUAL_MANAGEMENT_RATE,
     }.get(kind, 0.0)
     run, _solution = await _resolve_run_solution(session, project_id, run_id, None)
     if run is None:
@@ -930,7 +931,7 @@ async def compute_sensitivity(
     if kind == "irr":
         baseline = float(run.irr)
     elif kind == "management_rate":
-        baseline = DAILY_MANAGEMENT_RATE
+        baseline = ANNUAL_MANAGEMENT_RATE
 
     usage_type = UsageType(str(getattr(run.usage_type, "value", run.usage_type)))
     data = await load_optimization_data(session, project_id, usage_type)
@@ -979,7 +980,7 @@ async def compute_sensitivity(
             "total_time": total_time,
         })
 
-    def pv_cost(item: dict, irr: float, mgmt_rate: float) -> float:
+    def pv_cost(item: dict, irr: float, daily_mgmt_rate: float) -> float:
         r = irr / 12.0
         pv = 0.0
         starts_arr = item["starts"]
@@ -989,7 +990,7 @@ async def compute_sensitivity(
             es = math.ceil(float(starts_arr[i]))
             ee = math.ceil(float(starts_arr[i] + t_g[i]))
             pv += calculate_present_value(es, ee, float(task_costs[i]), r, anchor)
-        daily_mgmt = mgmt_rate * base_direct_cost
+        daily_mgmt = daily_mgmt_rate * base_direct_cost
         pv += calculate_present_value(
             0,
             math.ceil(item["total_time"]),
@@ -1019,7 +1020,8 @@ async def compute_sensitivity(
             elif kind == "irr":
                 cost_val = pv_cost(item, float(value), DAILY_MANAGEMENT_RATE)
             else:
-                cost_val = pv_cost(item, float(run.irr), float(value))
+                # 年化费率 → 每日费率
+                cost_val = pv_cost(item, float(run.irr), float(value) / 365.0)
             costs.append(cost_val)
         sum_c = sum(costs) or 1.0
         best_idx = min(

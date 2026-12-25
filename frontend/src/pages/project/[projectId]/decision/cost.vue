@@ -68,8 +68,11 @@ const compositionClass = computed(() =>
     : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch',
 )
 
-const sensitivityDescription =
-  '等权综合评分选方案；参数折算入成本后重选，碳排放与工期取方案原值'
+const sensitivityDescriptions = {
+  carbon_price: '等权综合评分选方案；碳价折算入成本后重选，碳排放与工期取方案原值',
+  irr: '等权综合评分选方案；按不同资金利率重算现值成本后重选',
+  management_rate: '等权综合评分选方案；年化费率折算为每日费率，按项目总工期计取管理费',
+}
 </script>
 
 <template>
@@ -207,19 +210,19 @@ const sensitivityDescription =
         <SensitivityChart
           kind="carbon_price"
           title="碳汇价格敏感性"
-          :description="sensitivityDescription"
+          :description="sensitivityDescriptions.carbon_price"
           compact
         />
         <SensitivityChart
           kind="irr"
           title="资金利率敏感性"
-          :description="sensitivityDescription"
+          :description="sensitivityDescriptions.irr"
           compact
         />
         <SensitivityChart
           kind="management_rate"
-          title="运营管理费率敏感性"
-          :description="sensitivityDescription"
+          title="年化运营管理费率敏感性"
+          :description="sensitivityDescriptions.management_rate"
           compact
         />
       </div>

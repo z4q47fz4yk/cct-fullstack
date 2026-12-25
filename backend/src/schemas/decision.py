@@ -161,7 +161,9 @@ class DecisionProgressCompareResp(CamelCaseRespMixin):
 class DecisionSensitivityPoint(CamelCaseRespMixin):
     """敏感性分析单个参数取值下的方案选择结果。"""
 
-    value: float = Field(description="参数取值（碳价元/t / 利率小数 / 管理费率小数）")
+    value: float = Field(
+        description="参数取值（碳价元/t / 利率小数 / 年化管理费率小数）"
+    )
     solution_id: int = Field(description="选中的帕累托解ID")
     cost: float = Field(description="调整后的成本目标值（元）")
     emission: float = Field(description="碳排放（kgCO2e）")
@@ -171,7 +173,7 @@ class DecisionSensitivityPoint(CamelCaseRespMixin):
 class DecisionSensitivityResp(CamelCaseRespMixin):
     """敏感性分析响应（碳价 / 利率 / 运营管理费率）。"""
 
-    kind: str = Field(description="参数类型：carbon_price/irr/management_rate")
+    kind: str = Field(description="参数类型：carbon_price/irr/management_rate（年化）")
     run_id: str | None = Field(default=None, description="采用的优化运行ID")
     baseline_value: float = Field(description="基准参数取值")
     points: list[DecisionSensitivityPoint] = Field(description="各参数取值下的选择结果")
