@@ -117,30 +117,31 @@ _MACHINERY_KIND_LABEL = {
 }
 
 # 敏感性分析参数扫描点
+# 碳汇价格敏感性扫描区间（元/t）：以全国碳市场常见价格 89 元/t 附近为中心
+_CARBON_PRICE_BASELINE = 89.0
 _CARBON_PRICE_TICKS = (
-    0.0,
-    1000.0,
-    2000.0,
-    5000.0,
-    10000.0,
-    20000.0,
-    30000.0,
-    50000.0,
-    80000.0,
-    100000.0,
+    60.0,
+    70.0,
+    80.0,
+    89.0,
+    90.0,
+    100.0,
+    110.0,
+    120.0,
 )
+# 资金利率（年化）敏感性扫描区间：覆盖低利率到高风险项目水平
 _IRR_TICKS = (
     0.0,
     0.02,
+    0.04,
     0.05,
+    0.06,
     0.08,
     0.10,
+    0.12,
     0.15,
+    0.18,
     0.20,
-    0.30,
-    0.50,
-    0.80,
-    1.00,
 )
 # 运营管理费率按年化百分比扫描；内部除以 365 折算为每日费率
 _MANAGEMENT_RATE_TICKS = (
@@ -905,7 +906,7 @@ async def compute_sensitivity(
 ) -> DecisionSensitivityResp:
     """碳价 / 资金利率 / 运营管理费率敏感性：参数变化下的综合最优方案选择。"""
     baseline = {
-        "carbon_price": 0.0,
+        "carbon_price": _CARBON_PRICE_BASELINE,
         "irr": 0.05,
         "management_rate": ANNUAL_MANAGEMENT_RATE,
     }.get(kind, 0.0)
