@@ -49,15 +49,16 @@ const rows = computed(() => {
   const sorted = props.items
     .filter((i) => Number.isFinite(i.value) && i.value > 0)
     .sort((a, b) => b.value - a.value)
+  const concrete = (color: string) => withOpacity(color, 1)
   if (sorted.length <= props.maxItems) {
-    return sorted.map((row, i) => ({ ...row, color: row.color ?? getSliceColor(i) }))
+    return sorted.map((row, i) => ({ ...row, color: concrete(row.color ?? getSliceColor(i)) }))
   }
   const keep = sorted.slice(0, Math.max(1, props.maxItems - 1))
   const rest = sorted.slice(Math.max(1, props.maxItems - 1))
   const value = rest.reduce((sum, r) => sum + r.value, 0)
   return [
-    ...keep.map((row, i) => ({ ...row, color: row.color ?? getSliceColor(i) })),
-    { name: '其他', value, color: props.othersColor ?? getThemeColors().label },
+    ...keep.map((row, i) => ({ ...row, color: concrete(row.color ?? getSliceColor(i)) })),
+    { name: '其他', value, color: concrete(props.othersColor ?? getThemeColors().label) },
   ]
 })
 
@@ -102,6 +103,9 @@ const option = computed(() => {
         data: ordered.map((r) => ({
           value: r.value,
           itemStyle: { color: r.color, borderRadius: [0, 3, 3, 0] },
+          emphasis: {
+            itemStyle: { color: r.color, borderRadius: [0, 3, 3, 0] },
+          },
         })),
         label: {
           show: true,

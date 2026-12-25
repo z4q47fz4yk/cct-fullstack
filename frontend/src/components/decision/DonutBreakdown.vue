@@ -63,15 +63,16 @@ const totalValue = computed(
 
 const displayed = computed(() => {
   const rows = positive.value
+  const concrete = (color: string) => withOpacity(color, 1)
   if (rows.length <= props.maxItems) {
-    return rows.map((row, i) => ({ ...row, color: row.color ?? getSliceColor(i) }))
+    return rows.map((row, i) => ({ ...row, color: concrete(row.color ?? getSliceColor(i)) }))
   }
   const keep = rows.slice(0, Math.max(1, props.maxItems - 1))
   const rest = rows.slice(Math.max(1, props.maxItems - 1))
   const value = rest.reduce((sum, r) => sum + r.value, 0)
   return [
-    ...keep.map((row, i) => ({ ...row, color: row.color ?? getSliceColor(i) })),
-    { name: '其他', value, color: getThemeColors().label },
+    ...keep.map((row, i) => ({ ...row, color: concrete(row.color ?? getSliceColor(i)) })),
+    { name: '其他', value, color: concrete(getThemeColors().label) },
   ]
 })
 
@@ -102,6 +103,8 @@ const option = computed(() => {
           name: d.name,
           value: d.value,
           itemStyle: { color: d.color },
+          // 显式指定悬停颜色：主题灰等颜色可能来自 oklch，ECharts 自动 lift 会产生无效颜色
+          emphasis: { itemStyle: { color: d.color } },
         })),
       },
     ],

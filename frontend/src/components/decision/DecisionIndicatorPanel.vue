@@ -118,7 +118,7 @@ const radarOption = computed(() => {
         type: 'radar' as const,
         symbolSize: 4,
         data: rows.map((row, idx) => {
-          const color = getSliceColor(idx)
+          const color = withOpacity(getSliceColor(idx), 1)
           return {
             name: row.name,
             value: METRICS.map((m) => metricValue(row, m.key) ?? 0),
@@ -129,6 +129,15 @@ const radarOption = computed(() => {
             },
             itemStyle: { color },
             areaStyle: { color: withOpacity(color, row.isCurrent ? 0.22 : 0.05) },
+            emphasis: {
+              lineStyle: {
+                color,
+                width: row.isCurrent ? 2.5 : 1.2,
+                type: row.isCurrent ? ('solid' as const) : ('dashed' as const),
+              },
+              itemStyle: { color },
+              areaStyle: { color: withOpacity(color, row.isCurrent ? 0.22 : 0.05) },
+            },
           }
         }),
       },

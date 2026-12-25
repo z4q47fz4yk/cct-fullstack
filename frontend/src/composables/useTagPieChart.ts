@@ -4,7 +4,7 @@ import { use } from 'echarts/core'
 import { PieChart } from 'echarts/charts'
 import { TooltipComponent, LegendComponent, GraphicComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import { getThemeColors } from '@/utils/themeColors'
+import { getThemeColors, withOpacity } from '@/utils/themeColors'
 import { fmtNumber } from '@/utils/format'
 
 use([PieChart, TooltipComponent, LegendComponent, GraphicComponent, CanvasRenderer])
@@ -52,7 +52,8 @@ export function useTagPieChart(options: UseTagPieChartOptions) {
     const data = slices.value.map((s) => ({
       name: s.name,
       value: s.value,
-      itemStyle: { color: s.color },
+      itemStyle: { color: withOpacity(s.color, 1) },
+      emphasis: { itemStyle: { color: withOpacity(s.color, 1) } },
     }))
 
     const graphicLeft = showLegend ? '39%' : '50%'
