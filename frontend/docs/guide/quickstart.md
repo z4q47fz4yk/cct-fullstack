@@ -182,6 +182,15 @@ location /api {
 }
 ```
 
+完整部署配置见仓库根目录 `deploy/nginx/cct.conf`，包含 `/api` 反代、`/api/ai/` SSE
+关闭缓冲、Excel 上传大小与超时、静态资源缓存、SPA fallback，以及
+`gzip_static` / `brotli_static` 预压缩文件支持。前端构建会同时生成 `.gz` 与 `.br` 文件；
+Debian 13 需要安装 Brotli 静态模块：
+
+```bash
+sudo apt install libnginx-mod-http-brotli-static
+```
+
 ### 方式一：合并静态目录
 
 ```bash
@@ -222,7 +231,7 @@ location / {
 
 - 应用为 history 路由，**必须有 SPA fallback**，且规则顺序上 `/docs/` 不能落入 SPA fallback；
 - 文档站已开启 `cleanUrls`，服务器需支持 `/foo` → `foo.html` 的映射（或按方式一直接输出目录）。
-  :::
+:::
 
 ### 跨站链接约定
 

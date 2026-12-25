@@ -15,8 +15,8 @@ import { ScatterChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import ChartEmptyState from '@/components/common/ChartEmptyState.vue'
-import 'echarts-gl'
 import { useParetoChart, type ViewMode } from '@/composables/useParetoChart'
+import { useEchartsGlViewMode } from '@/composables/useEchartsGlViewMode'
 import { getThemeColors, withOpacity } from '@/utils/themeColors'
 import type { OptimizeSolution } from '@/client/types.gen'
 
@@ -47,6 +47,8 @@ const { viewMode, chartOption, is3DView, setViewMode } = useParetoChart(
   computed(() => solutions),
   computed(() => selectedId),
 )
+
+const { glLoading, selectViewMode } = useEchartsGlViewMode(setViewMode)
 
 // 视图选项
 const viewOptions: { value: ViewMode; label: string }[] = [
@@ -84,8 +86,13 @@ const isEmpty = computed(() => solutions.length === 0)
           :key="opt.value"
           class="tab"
           :class="{ 'tab-active': viewMode === opt.value }"
-          @click="setViewMode(opt.value)"
+          :disabled="opt.value === '3d' && glLoading"
+          @click="selectViewMode(opt.value)"
         >
+          <span
+            v-if="opt.value === '3d' && glLoading"
+            class="loading loading-spinner loading-xs mr-1"
+          ></span>
           {{ opt.label }}
         </button>
       </div>

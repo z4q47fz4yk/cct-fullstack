@@ -1,11 +1,12 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { loadEnv, defineConfig } from 'vite-plus';
+import { loadEnv, defineConfig } from 'vite-plus'
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
 // import vize from '@vizejs/vite-plugin'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import tailwindcss from '@tailwindcss/vite'
+import { compression } from 'vite-plugin-compression2'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -99,6 +100,8 @@ export default defineConfig(({ mode }) => {
       vue(),
       vueDevTools(),
       tailwindcss(),
+      // 预生成 .gz / .br，nginx 通过 gzip_static / brotli_static 直接发送
+      compression({ threshold: 1024 }),
     ],
     resolve: {
       alias: {

@@ -11,9 +11,9 @@ import { use } from 'echarts/core'
 import { ScatterChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import 'echarts-gl'
 import ChartEmptyState from '@/components/common/ChartEmptyState.vue'
 import { useCompareParetoChart, type ViewMode } from '@/composables/useCompareParetoChart'
+import { useEchartsGlViewMode } from '@/composables/useEchartsGlViewMode'
 import type { CompareRunGroup } from '@/composables/useParetoCompare'
 import { getThemeColors, hexToRgb } from '@/utils/themeColors'
 
@@ -42,6 +42,8 @@ const { viewMode, chartOption, is3DView, setViewMode } = useCompareParetoChart(
   computed(() => selectedId),
   computed(() => hasMerged),
 )
+
+const { glLoading, selectViewMode } = useEchartsGlViewMode(setViewMode)
 
 const viewOptions: { value: ViewMode; label: string }[] = [
   { value: 'cost-duration', label: '成本-工期' },
@@ -104,8 +106,13 @@ const dominatedDots = computed(() => {
           :key="opt.value"
           class="tab"
           :class="{ 'tab-active': viewMode === opt.value }"
-          @click="setViewMode(opt.value)"
+          :disabled="opt.value === '3d' && glLoading"
+          @click="selectViewMode(opt.value)"
         >
+          <span
+            v-if="opt.value === '3d' && glLoading"
+            class="loading loading-spinner loading-xs mr-1"
+          ></span>
           {{ opt.label }}
         </button>
       </div>

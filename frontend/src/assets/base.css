@@ -1,5 +1,6 @@
 @import url('https://fonts.font.im/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
-@import 'material-symbols/outlined.css' layer(base);
+@import url('https://fonts.font.im/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block')
+layer(base);
 @import 'tailwindcss';
 
 /* ============================================================
@@ -270,9 +271,7 @@
   --color-panel-shadow: oklch(0.25 0.02 260 / 0.06);
 
   /* 设计稿柔和阴影 */
-  --shadow-glass-1:
-    0 1px 2px rgb(16 24 40 / 0.05),
-    0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-glass-1: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.06);
   --shadow-glass-2: 0 4px 12px rgb(16 24 40 / 0.08);
   --shadow-glass-3: 0 16px 40px rgb(16 24 40 / 0.12);
 
